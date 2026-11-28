@@ -1,10 +1,11 @@
-# HR10 Transit v13 — MapLibre Marker Position Fix + Accurate Corridor Multi-Bus Zones
+# HR10 Transit — Beta v1.0 (Cloudflare + Capacitor APK Ready)
 
-## Fix in v13
-1. **Fixed All Possible Zones Piling Up at Top-Left `(0, 0)` on Map (`index.html` & `map.html`)**:
-   - **Root cause:** MapLibre GL JS positions markers using inline `transform: translate(x, y)` on the root marker element. Putting a CSS `transform: scale(...)` animation directly on `.bus-orb.possible` overrode MapLibre's `translate(x, y)` and moved every possible bus glow to `(0, 0)`.
-   - **Fix:** Removed `position: relative` and CSS `transform` animations from all MapLibre marker root elements (`.bus-orb`, `.bus-orb.possible`, `.alert-map-pin`), moved the soft radial glow & pulse animations strictly onto inner child spans (`.bus-orb-zone-core`, `.bus-orb-zone-wave`), and added explicit `anchor: 'center'`.
-2. **100% Map-to-Timeline Parity (Purkhas Main Corridor Filter)**:
-   - Only buses actually traveling along the drawn 34 km HR10 Purkhas corridor (`Via Sekhpura`, `Via Purkhas`, `Via Bajana-Purkhas`) are plotted on the Purkhas road map and `stops.html` timeline — buses on alternate highways (`Via Ganaur`, `Via Barwasni`, `Via Juan-Rolad`) remain listed in `timetable.html` without falsely showing on the Purkhas road.
-3. **Live 30-Second Zone Movement**:
-   - Glowing amber zones automatically recalculate and glide along the road every 30 seconds while the screen is open.
+Unofficial, zero-login, open-source community bus tracker for Sonipat ↔ Khanpur Kalan (HR10).
+
+## What's Inside Beta v1.0
+- **Frontend PWA**: Minimalist Google-clean UI, exact 196-point verified main-road vector (`34 km`), 40 daily verified departures, multi-bus soft amber possibility zones, live green bus orb, and smart 3-zone Bell quick-update sheet.
+- **Cloudflare Worker (`worker/cloudflare-worker.js`)**: Complete `/api/health`, `/api/state` (15s Edge Cache), `/api/live`, and `/api/alert` proxy with IP rate-limiting & corridor validation.
+- **Security-Hardened**: Full XSS escaping, strict CSP headers (`*.workers.dev` & `*.pages.dev` enabled), `.gitignore`, and locked Firebase rules (`firebase_rules_proxy_locked.json`).
+- **Auto-Build Android APK (`.github/workflows/build-apk.yml`)**: Capacitor 6 setup with GPS permissions & automatic Android launcher icon generation from `assets/app-icon.png`.
+
+Read `BETA_LAUNCH_GUIDE.md` for step-by-step phone-friendly launch instructions.

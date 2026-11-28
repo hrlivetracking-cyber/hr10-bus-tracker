@@ -1,0 +1,13 @@
+{
+  "name": "hr10-transit",
+  "version": "1.0.0-beta.1",
+  "private": true,
+  "description": "Unofficial open-source community bus tracker for Sonipat - Khanpur Kalan (HR10)",
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/android": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}
