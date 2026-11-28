@@ -1,0 +1,12 @@
+# Security: Never commit secrets, keys, env files, or local backups
+.env
+.env.*
+*serviceAccount*
+*.pem
+*.key
+*.p12
+backend/secrets/
+*.bak
+*.tmp
+.DS_Store
+node_modules/
