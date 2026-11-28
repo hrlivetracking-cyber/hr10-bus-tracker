@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr-bus-live-tracking-app-default-rtdb.firebaseio.com https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Policy & Sources - HR10 Transit</title>
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body style="padding-bottom: 24px;">
+  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+
+  <main class="app-shell">
+    <header class="top-bar">
+      <a href="./index.html" class="back-link"><span id="backIcon"></span> Policy &amp; Information</a>
+    </header>
+
+    <section class="card">
+      <span class="section-pill">Non-Affiliation &amp; Fair-Use Disclaimer</span>
+      <p style="font-size:13px; color:var(--text-secondary); line-height:1.6;">
+        <strong>HR10 Transit</strong> is an independent, free, non-commercial, open-source community project built for daily commuters on the Sonipat to Khanpur Kalan (HR10) corridor. It is <strong>not affiliated with, endorsed by, or officially connected to Haryana Roadways (HARTRANS)</strong> or any government department.
+      </p>
+      <p style="font-size:13px; color:var(--text-secondary); line-height:1.6; margin-top:8px;">
+        All bus timings, estimated positions, and community updates are provided strictly "as-is" for informational convenience. Commuters should confirm critical travel plans directly at their local bus stand.
+      </p>
+    </section>
+
+    <section class="card">
+      <span class="section-pill">Data Sources &amp; Open-Source Attribution</span>
+
+      <div class="source-link-row">
+        <div class="source-link-title">1. Bus Timetable Listings (40 Daily Departures)</div>
+        <div class="source-link-desc">Publicly listed departure times &amp; village VIA routes for Sonipat to Khanpur (20) and Khanpur to Sonipat (20). <strong>Data fetched on: 28 Nov 2026</strong>.</div>
+        <a class="source-link-url" href="https://haryanabusinfo.in/timetable/sonipat-to-khanpur/" target="_blank" rel="noopener">haryanabusinfo.in/timetable/sonipat-to-khanpur/</a>
+        <a class="source-link-url" href="https://haryanabusinfo.in/timetable/khanpur-to-sonipat/" target="_blank" rel="noopener">haryanabusinfo.in/timetable/khanpur-to-sonipat/</a>
+      </div>
+
+      <div class="source-link-row">
+        <div class="source-link-title">2. Official Haryana Roadways Portal (Reference)</div>
+        <div class="source-link-desc">For official government notifications and depot timetables, users may visit the official HARTRANS portal directly.</div>
+        <a class="source-link-url" href="https://hartrans.gov.in/document-category/bus-time-table/" target="_blank" rel="noopener">hartrans.gov.in/document-category/bus-time-table/</a>
+      </div>
+
+      <div class="source-link-row">
+        <div class="source-link-title">3. Map Data &amp; Open-Source Vector Tiles</div>
+        <div class="source-link-desc">Base map geometry and labels are powered by OpenStreetMap contributors (ODbL), served via OpenFreeMap and rendered with MapLibre GL JS.</div>
+        <a class="source-link-url" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">openstreetmap.org/copyright</a>
+        <a class="source-link-url" href="https://openfreemap.org/" target="_blank" rel="noopener">openfreemap.org</a>
+        <a class="source-link-url" href="https://maplibre.org/" target="_blank" rel="noopener">maplibre.org</a>
+      </div>
+
+      <div class="source-link-row">
+        <div class="source-link-title">4. Road Alignment &amp; Community Updates</div>
+        <div class="source-link-desc">The HR10 main-road alignment is community-traced along public roads, and live alerts are voluntarily submitted by commuters near the route or bus stands.</div>
+      </div>
+
+      <div class="source-link-row">
+        <div class="source-link-title">5. External Turn-by-Turn Directions</div>
+        <div class="source-link-desc">"Get directions" and "View in Google Maps" open standard public Google Maps deep-link URLs directly in the user's Maps app or browser.</div>
+        <a class="source-link-url" href="https://maps.google.com/" target="_blank" rel="noopener">maps.google.com</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="section-pill">Zero-Data Privacy Policy</span>
+      <ul style="font-size:13px; color:var(--text-secondary); padding-left:18px; line-height:1.75;">
+        <li><strong>No Personal Data:</strong> We never ask for phone numbers, names, emails, OTPs, SMS, Contacts, or Call Logs.</li>
+        <li><strong>Consent-Only GPS:</strong> Location is accessed only when you explicitly toggle "Inside this bus?" or open Quick Bus Updates.</li>
+        <li><strong>Road-Only Corridor:</strong> Live sharing automatically rejects off-route locations so home/village locations are never published.</li>
+        <li><strong>Auto-Expiry:</strong> Anonymous live sessions expire after 10 minutes and community map pins clear after 35 minutes.</li>
+      </ul>
+    </section>
+
+    <a href="./index.html" class="btn btn-navy">Back to Home</a>
+  </main>
+
+  <script src="./js/uiCommon.js"></script>
+  <script>
+    document.getElementById('backIcon').innerHTML = window.HR10_UI.ICONS.back;
+  </script>
+</body>
+</html>

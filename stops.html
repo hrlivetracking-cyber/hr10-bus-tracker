@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr-bus-live-tracking-app-default-rtdb.firebaseio.com https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Route Line - HR10 Transit</title>
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body style="padding-bottom: 24px;">
+  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+
+  <main class="app-shell">
+    <header class="top-bar">
+      <a href="./index.html" class="back-link"><span id="backIcon"></span> Live Route Line</a>
+      <a href="./map.html" class="icon-btn" id="mapBtn" aria-label="Open Map"></a>
+    </header>
+
+    <div class="segmented">
+      <button type="button" class="seg-btn active" data-dir="sonipat_to_khanpur">Sonipat to Khanpur</button>
+      <button type="button" class="seg-btn" data-dir="khanpur_to_sonipat">Khanpur to Sonipat</button>
+    </div>
+
+    <section class="wimt-card">
+      <div class="wimt-header-bar">
+        <span>Arrival</span>
+        <span class="center-col" id="stopsHeadBar">HR10 Main Road</span>
+        <span class="right-col">Departure</span>
+      </div>
+      <div class="wimt-status-strip" id="stopsLiveStatus">
+        <span>Nobody is sharing live location right now</span>
+      </div>
+      <div class="wimt-list" id="stopTimeline"></div>
+    </section>
+  </main>
+
+  <script src="./data/route-config.js"></script>
+  <script src="./js/dataLoader.js"></script>
+  <script src="./js/geoGuard.js"></script>
+  <script src="./js/busEngine.js"></script>
+  <script src="./js/liveService.js"></script>
+  <script src="./js/uiCommon.js"></script>
+  <script>
+    (function () {
+      const UI = window.HR10_UI;
+      const DATA = window.HR10_DATA;
+      const ENGINE = window.HR10_ENGINE;
+      const LIVE = window.HR10_LIVE;
+      const config = DATA.getConfigSync();
+
+      document.getElementById('backIcon').innerHTML = UI.ICONS.back;
+      document.getElementById('mapBtn').innerHTML = UI.ICONS.map;
+
+      if (!config) return;
+      let currentDir = 'sonipat_to_khanpur';
+      const variant = DATA.getSelectedVariant();
+
+      function renderStops() {
+        const stops = ENGINE.getOrderedStops(config, currentDir, variant);
+        const info = ENGINE.getActiveAndNextTrip(config, currentDir, variant);
+        const live = LIVE.getActiveLive(currentDir);
+        const refTrip = info.running || info.next;
+        const depMin = refTrip ? ENGINE.timeToMinutes(refTrip.departure_time) : 0;
+
+        document.getElementById('stopsHeadBar').textContent =
+          stops.length + ' Stops - ' + (refTrip ? ENGINE.minutesToTime(depMin) : 'HR10');
+
+        const statusBar = document.getElementById('stopsLiveStatus');
+        let liveIdx = -1;
+        let possibleIndices = {};
+        let badgeMode = 'none';
+
+        if (live) {
+          badgeMode = 'live';
+          statusBar.className = 'wimt-status-strip live';
+          statusBar.textContent = 'Live near ' + (live.stop || 'HR10 Road') + ' (' + (live.ageMin === 0 ? 'Just now' : live.ageMin + 'm ago') + ')';
+          if (live.stopId) liveIdx = stops.findIndex(s => s.id === live.stopId);
+        } else {
+          const dirPossible = ENGINE.getPossibilityBuses(config, variant).filter(function (p) {
+            return p.directionId === currentDir;
+          });
+          if (dirPossible.length > 0) {
+            badgeMode = 'possible';
+            dirPossible.forEach(function (p) {
+              const idx = stops.findIndex(function (s) { return s.id === p.estStop.id; });
+              if (idx !== -1) possibleIndices[idx] = true;
+            });
+            statusBar.className = 'wimt-status-strip possible';
+            statusBar.textContent = dirPossible.length === 1
+              ? ('No live GPS - 1 scheduled bus likely near ' + dirPossible[0].estStop.name)
+              : ('No live GPS - ' + dirPossible.length + ' scheduled buses possible on this route');
+          } else {
+            statusBar.className = 'wimt-status-strip';
+            statusBar.textContent = 'Nobody is sharing live location right now';
+          }
+        }
+
+
+        const busIconPath = (config.branding && config.branding.bus_icon) || './assets/bus-icon.png';
+
+        document.getElementById('stopTimeline').innerHTML = stops.map(function (stop, idx) {
+          const offsetMin = ENGINE.getStopEtaOffset(stop, currentDir);
+          const arrMin = depMin + offsetMin;
+          const depStopMin = arrMin + (idx === 0 || idx === stops.length - 1 ? 0 : 1);
+          const kmVal = ENGINE.getStopKm(stop, currentDir);
+          
+
+          const dirBtn = stop.coordinates
+            ? '<a class="gmap-dir-pill" href="' + UI.getGoogleMapsDirUrl(stop.coordinates.lat, stop.coordinates.lng) + '" target="_blank" rel="noopener">' +
+                UI.ICONS.gmapPin + '<span>Get directions</span></a>'
+            : '';
+
+          let railIcon = '<span class="wimt-stop-dot"></span>';
+          if (badgeMode === 'live' && idx === liveIdx) {
+            railIcon = '<div class="wimt-bus-badge" data-live-bus-badge="1"></div>';
+          } else if (badgeMode === 'possible' && possibleIndices[idx]) {
+            // Pure glowing amber circle only — zero bus icon!
+            railIcon = '<span class="wimt-possible-circle" title="Possible bus area"></span>';
+          }
+
+          return '<div class="wimt-row">' +
+            '<div class="wimt-time-col">' +
+              '<span class="wimt-time-sched">' + (idx === 0 ? 'Start' : ENGINE.minutesToTime(arrMin)) + '</span>' +
+              '<span class="' + (badgeMode === 'live' ? 'wimt-time-live' : 'wimt-time-muted') + '">' + (badgeMode === 'live' && idx > 0 ? ENGINE.minutesToTime(arrMin) : '---') + '</span>' +
+            '</div>' +
+            '<div class="wimt-rail-col"><span class="wimt-rail-line"></span>' + railIcon + '</div>' +
+            '<div class="wimt-info-col">' +
+              '<div class="wimt-stop-name">' + UI.escapeHtml(stop.name) + '</div>' +
+              '<div class="wimt-stop-meta"><span>' + kmVal + ' km</span><span>Main Road Stop</span></div>' +
+              dirBtn +
+            '</div>' +
+            '<div class="wimt-time-col right">' +
+              '<span class="wimt-time-sched">' + (idx === stops.length - 1 ? 'End' : ENGINE.minutesToTime(depStopMin)) + '</span>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+        document.querySelectorAll('[data-live-bus-badge]').forEach(function (el) { UI.renderBrandAsset(el, 'bus', 'asset-bus-img-xs'); });
+      }
+
+      document.querySelectorAll('.seg-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentDir = btn.dataset.dir;
+          renderStops();
+        });
+      });
+
+      renderStops();
+      LIVE.startSmartPolling(renderStops);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr-bus-live-tracking-app-default-rtdb.firebaseio.com https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Schedule - HR10 Transit</title>
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body style="padding-bottom: 24px;">
+  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+
+  <main class="app-shell">
+    <header class="top-bar">
+      <a href="./index.html" class="back-link"><span id="backIcon"></span> Schedule</a>
+      <a href="./about.html" class="icon-btn" id="infoBtn" aria-label="Policy and Information"></a>
+    </header>
+
+    <div class="navy-date-bar">
+      <div>
+        <strong id="todayDate">--</strong>
+        <div style="font-size:11px; opacity:0.82; margin-top:2px;" id="busRangeLabel">First 07:20 AM - Last 06:30 PM</div>
+      </div>
+      <span class="teal-tag">HR10</span>
+    </div>
+
+    <div class="segmented">
+      <button type="button" class="seg-btn active" data-dir="sonipat_to_khanpur">Sonipat to Khanpur (20)</button>
+      <button type="button" class="seg-btn" data-dir="khanpur_to_sonipat">Khanpur to Sonipat (20)</button>
+    </div>
+
+    <div class="segmented segmented-3">
+      <button type="button" class="seg-btn active" data-slot="all">All</button>
+      <button type="button" class="seg-btn" data-slot="morning">Morning</button>
+      <button type="button" class="seg-btn" data-slot="afternoon">Afternoon+</button>
+    </div>
+
+    <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <span class="section-pill" style="margin-bottom:0;" id="listHeadingPill">20 Buses</span>
+        <span style="font-size:11px; color:var(--text-secondary); font-weight:600;">Tap bus for VIA</span>
+      </div>
+      <div id="scheduleList"></div>
+    </section>
+
+    <footer class="source-watermark">
+      Timetable Source: <a href="https://haryanabusinfo.in/timetable/sonipat-to-khanpur/" target="_blank" rel="noopener noreferrer">haryanabusinfo.in</a> • Data fetched: <strong id="dataFetchedDate">28 Nov 2026</strong><br />
+      Unofficial HR10 Community Reference • <a href="./about.html">All Sources &amp; Policy</a>
+    </footer>
+  </main>
+
+  <script src="./data/route-config.js"></script>
+  <script src="./js/dataLoader.js"></script>
+  <script src="./js/busEngine.js"></script>
+  <script src="./js/uiCommon.js"></script>
+  <script>
+    (function () {
+      const UI = window.HR10_UI;
+      const ENGINE = window.HR10_ENGINE;
+      const config = window.HR10_DATA.getConfigSync();
+
+      document.getElementById('backIcon').innerHTML = UI.ICONS.back;
+      document.getElementById('infoBtn').innerHTML = UI.ICONS.shield;
+      document.getElementById('todayDate').textContent =
+        new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+
+      if (!config) return;
+      if (config.timetable_fetched_date) {
+        document.getElementById('dataFetchedDate').textContent = config.timetable_fetched_date;
+      }
+      let currentDir = 'sonipat_to_khanpur';
+      let currentSlot = 'all';
+
+      function renderSchedule() {
+        const allDirTrips = ENGINE.getTripsByDirection(config, currentDir, 'all');
+        const activeInfo = ENGINE.getActiveAndNextTrip(config, currentDir, 'all');
+
+        const filtered = allDirTrips.filter(function (t) {
+          const mins = ENGINE.timeToMinutes(t.departure_time);
+          if (currentSlot === 'morning') return mins < 12 * 60;
+          if (currentSlot === 'afternoon') return mins >= 12 * 60;
+          return true;
+        });
+
+        document.getElementById('busRangeLabel').textContent =
+          currentDir === 'sonipat_to_khanpur'
+            ? 'First 07:20 AM - Last 06:30 PM - All Days'
+            : 'First 06:15 AM - Last 02:30 PM - All Days';
+
+        document.getElementById('listHeadingPill').textContent =
+          (currentDir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat') +
+          ' - ' + filtered.length + ' Buses';
+
+        const container = document.getElementById('scheduleList');
+        if (!filtered.length) {
+          container.innerHTML = '<div style="padding:14px 4px; font-size:13px; color:var(--text-secondary);">No buses in this time slot.</div>';
+          return;
+        }
+
+        container.innerHTML = filtered.map(function (t) {
+          const isActive = activeInfo.runningTrips.some(function (r) { return r.trip.trip_id === t.trip_id; });
+          const badgeCls = ENGINE.getVariantBadgeClass(t.variant_id);
+          const depotShort = t.operator.indexOf('Gohana') !== -1 ? 'Gohana Sub-Depot' : 'Sonepat Depot';
+          const fromNote = t.from === 'Khanpur PGI' ? ' - From Khanpur PGI' : '';
+
+          return '<div class="trip-row">' +
+            '<button type="button" class="trip-btn">' +
+              '<div>' +
+                '<div><span class="schedule-time">' + ENGINE.minutesToTime(ENGINE.timeToMinutes(t.departure_time)) + '</span>' +
+                (isActive ? '<span class="active-label">Running</span>' : '') + '</div>' +
+                '<div class="trip-subline">' + depotShort + ' - ' + t.bus_type + fromNote + '</div>' +
+              '</div>' +
+              '<span class="route-badge ' + badgeCls + '">' + UI.escapeHtml(t.variant_label) + '</span>' +
+            '</button>' +
+            '<div class="trip-via-panel">' +
+              '<strong>Via:</strong> ' + UI.escapeHtml(t.via) +
+              '<div style="margin-top:4px;"><strong>Operator:</strong> ' + UI.escapeHtml(t.operator) + ' (' + t.days + ')</div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      document.getElementById('scheduleList').addEventListener('click', function (e) {
+        const btn = e.target.closest('.trip-btn');
+        if (!btn) return;
+        const row = btn.closest('.trip-row');
+        if (row) row.classList.toggle('open');
+      });
+
+      document.querySelectorAll('[data-dir]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.querySelectorAll('[data-dir]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentDir = btn.dataset.dir;
+          renderSchedule();
+        });
+      });
+
+      document.querySelectorAll('[data-slot]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.querySelectorAll('[data-slot]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          currentSlot = btn.dataset.slot;
+          renderSchedule();
+        });
+      });
+
+      renderSchedule();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr-bus-live-tracking-app-default-rtdb.firebaseio.com https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Live Updates - HR10 Transit</title>
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body style="padding-bottom: 24px;">
+  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+
+  <main class="app-shell">
+    <header class="top-bar">
+      <a href="./index.html" class="back-link"><span id="backIcon"></span> Live Updates</a>
+      <div style="display:flex; gap:8px;">
+        <a href="./map.html" class="icon-btn" id="openMapBtn" aria-label="View on Map"></a>
+        <button type="button" id="refreshBtn" class="icon-btn" aria-label="Refresh"></button>
+      </div>
+    </header>
+
+    <section class="card" id="shareZoneCard"></section>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; margin:14px 0 10px;">
+      <span style="font-size:13px; font-weight:700; color:var(--navy);">Recent Community Updates</span>
+      <a href="./map.html" style="font-size:12px; font-weight:700; color:var(--google-blue); text-decoration:none;">View on Map</a>
+    </div>
+    <div id="alertsFeed"></div>
+  </main>
+
+  <script src="./data/route-config.js"></script>
+  <script src="./js/dataLoader.js"></script>
+  <script src="./js/geoGuard.js"></script>
+  <script src="./js/busEngine.js"></script>
+  <script src="./js/liveService.js"></script>
+  <script src="./js/uiCommon.js"></script>
+  <script>
+    (function () {
+      const UI = window.HR10_UI;
+      const ENGINE = window.HR10_ENGINE;
+      const GEOGUARD = window.HR10_GEOGUARD;
+      const LIVE = window.HR10_LIVE;
+      const config = window.HR10_DATA.getConfigSync();
+
+      document.getElementById('backIcon').innerHTML = UI.ICONS.back;
+      document.getElementById('openMapBtn').innerHTML = UI.ICONS.map;
+      document.getElementById('refreshBtn').innerHTML = UI.ICONS.refresh;
+
+      if (!config) return;
+
+      let currentGeo = null;
+      let selectedDir = 'sonipat_to_khanpur';
+      let lastPostTs = 0;
+      let isPosting = false;
+
+      async function loadFeed() {
+        const list = await LIVE.fetchAlertsFromFirebase();
+        const el = document.getElementById('alertsFeed');
+        if (!list.length) {
+          el.innerHTML = '<div class="mini-feed-item"><span style="font-size:12.5px; color:var(--text-secondary);">No recent community updates yet.</span></div>';
+          return;
+        }
+        el.innerHTML = list.map(function (u, i) {
+          const ageMin = Math.max(0, Math.floor((Date.now() - u.ts) / 60000));
+          return '<div class="mini-feed-item ' + (i === 0 ? 'latest' : '') + '">' +
+            '<span style="color:var(--google-blue); margin-top:2px;">' + UI.ICONS.bellXs + '</span>' +
+            '<div style="min-width:0;">' +
+              '<div style="font-size:13px; font-weight:700; color:var(--navy);">' + UI.escapeHtml(u.stop) + ' - ' + UI.escapeHtml(u.msg) + '</div>' +
+              (u.matchedBus ? '<div style="font-size:11.5px; color:#059669; font-weight:600; margin-top:2px;">' + UI.escapeHtml(u.matchedBus) + '</div>' : '') +
+              '<div style="font-size:11px; color:var(--text-secondary); margin-top:2px;">' + (ageMin === 0 ? 'Just now' : ageMin + 'm ago') + '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      function renderCard() {
+        const box = document.getElementById('shareZoneCard');
+        if (!currentGeo) {
+          box.innerHTML = '<div class="sheet-zone-box" style="margin-bottom:0;"><div><div class="sheet-zone-title">Checking your location...</div><div class="sheet-zone-sub">Verifying HR10 road or starting bus stand</div></div></div>';
+          return;
+        }
+        if (currentGeo.error || currentGeo.alertZone === 'off_route') {
+          box.innerHTML =
+            '<div class="not-nearby-box" style="margin-bottom:0;">' +
+              '<div class="not-nearby-title">You are not near the bus route</div>' +
+              '<div class="not-nearby-sub">' + UI.escapeHtml(currentGeo.error || ('You are ~' + Math.round(currentGeo.distanceFromRoadM) + 'm away from HR10 route.')) + '</div>' +
+              '<button type="button" class="btn-white-pill" id="recheckBtn" style="margin-top:10px;">Re-check GPS</button>' +
+            '</div>';
+          box.querySelector('#recheckBtn').onclick = checkGps;
+          return;
+        }
+
+        if (currentGeo.alertZone === 'terminal' && currentGeo.terminal) {
+          selectedDir = currentGeo.terminal.direction_id;
+          const stopObj = config.stops.find(s => s.id === currentGeo.terminal.id) || currentGeo.nearestStop;
+          const match = ENGINE.matchBusAtStopNow(config, stopObj, selectedDir);
+          const matchTxt = match ? match.label : 'HR10 Scheduled Bus';
+
+          box.innerHTML =
+            '<div class="sheet-zone-box zone-terminal">' +
+              '<div><div class="sheet-zone-title">At ' + UI.escapeHtml(currentGeo.terminal.name) + '</div><div class="sheet-zone-sub">' + UI.escapeHtml(matchTxt) + '</div></div>' +
+              '<button type="button" class="icon-btn" id="recheckBtn" style="width:34px; height:34px;">' + UI.ICONS.crosshair + '</button>' +
+            '</div>' +
+            '<div class="report-options-grid cols-3" style="margin-bottom:0;">' +
+              '<button type="button" class="report-action-btn" data-msg="Bus start ho gayi"><span>Bus start ho gayi</span><span class="report-action-tag">Started</span></button>' +
+              '<button type="button" class="report-action-btn" data-msg="Bus abhi khadi hai"><span>Bus abhi khadi hai</span><span class="report-action-tag">Waiting</span></button>' +
+              '<button type="button" class="report-action-btn" data-msg="Bus late hai"><span>Bus late hai</span><span class="report-action-tag">Late</span></button>' +
+            '</div>';
+          box.querySelector('#recheckBtn').onclick = checkGps;
+          bindButtons(box, currentGeo.terminal.name, currentGeo.terminal.id, matchTxt);
+          return;
+        }
+
+        const stopName = currentGeo.nearestStop ? currentGeo.nearestStop.name : 'HR10 Main Road';
+        const stopId = currentGeo.nearestStop ? currentGeo.nearestStop.id : '';
+        const match = ENGINE.matchBusAtStopNow(config, currentGeo.nearestStop, selectedDir);
+        const matchTxt = match ? match.label : 'HR10 Bus';
+
+        box.innerHTML =
+          '<div class="sheet-zone-box zone-ok">' +
+            '<div><div class="sheet-zone-title">Near ' + UI.escapeHtml(stopName) + '</div><div class="sheet-zone-sub">' + Math.round(currentGeo.distanceFromRoadM) + 'm from HR10 road - ' + UI.escapeHtml(matchTxt) + '</div></div>' +
+            '<button type="button" class="icon-btn" id="recheckBtn" style="width:34px; height:34px;">' + UI.ICONS.crosshair + '</button>' +
+          '</div>' +
+          '<div class="segmented" style="margin-bottom:10px;">' +
+            '<button type="button" class="seg-btn ' + (selectedDir === 'sonipat_to_khanpur' ? 'active' : '') + '" data-bdir="sonipat_to_khanpur">Sonipat to Khanpur</button>' +
+            '<button type="button" class="seg-btn ' + (selectedDir === 'khanpur_to_sonipat' ? 'active' : '') + '" data-bdir="khanpur_to_sonipat">Khanpur to Sonipat</button>' +
+          '</div>' +
+          '<div class="report-options-grid" style="margin-bottom:0;">' +
+            '<button type="button" class="report-action-btn" data-msg="Bus ruki hui hai"><span>Bus ruki hui hai</span><span class="report-action-tag">Stopped</span></button>' +
+            '<button type="button" class="report-action-btn" data-msg="Bus chal padi"><span>Bus chal padi</span><span class="report-action-tag">Moving</span></button>' +
+          '</div>';
+        box.querySelector('#recheckBtn').onclick = checkGps;
+        box.querySelectorAll('[data-bdir]').forEach(function (b) {
+          b.onclick = function () { selectedDir = b.dataset.bdir; renderCard(); };
+        });
+        bindButtons(box, stopName, stopId, matchTxt);
+      }
+
+      function bindButtons(box, stopName, stopId, matchTxt) {
+        box.querySelectorAll('.report-action-btn').forEach(function (btn) {
+          btn.onclick = async function () {
+            if (isPosting) return;
+            const elapsed = Date.now() - lastPostTs;
+            if (elapsed < 6000) {
+              UI.showToast('Wait ' + Math.ceil((6000 - elapsed) / 1000) + 's before posting again');
+              return;
+            }
+            isPosting = true;
+            const orig = btn.innerHTML;
+            btn.textContent = 'Pinning...';
+            try {
+              const res = await LIVE.postGeoAlert({
+                directionId: selectedDir, stopName: stopName, stopId: stopId,
+                lat: currentGeo.snappedLat, lng: currentGeo.snappedLng,
+                matchedBus: matchTxt, message: btn.dataset.msg
+              });
+              lastPostTs = Date.now();
+              UI.showToast(res.remote ? 'Update pinned on HR10 map!' : 'Saved locally (offline)');
+              await loadFeed();
+            } finally {
+              btn.innerHTML = orig;
+              isPosting = false;
+            }
+          };
+        });
+      }
+
+      function checkGps() {
+        currentGeo = null;
+        renderCard();
+        if (!navigator.geolocation) {
+          currentGeo = { error: 'GPS not supported.' };
+          renderCard();
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            currentGeo = GEOGUARD.analyzePointOnRoute(pos.coords.latitude, pos.coords.longitude, config);
+            renderCard();
+          },
+          function () {
+            currentGeo = { error: 'Please allow Location permission.' };
+            renderCard();
+          },
+          { enableHighAccuracy: true, timeout: 8000 }
+        );
+      }
+
+      document.getElementById('refreshBtn').onclick = function () { UI.showToast('Refreshing...'); loadFeed(); };
+      checkGps();
+      loadFeed();
+    })();
+  </script>
+</body>
+</html>

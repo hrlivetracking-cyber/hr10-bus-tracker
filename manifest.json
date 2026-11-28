@@ -1,0 +1,17 @@
+{
+  "name": "HR10 Transit",
+  "short_name": "HR10",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#10B981",
+  "description": "Unofficial community bus tracker for Sonipat - Khanpur Kalan (HR10)",
+  "icons": [
+    {
+      "src": "./assets/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

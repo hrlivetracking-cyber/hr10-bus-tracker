@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr-bus-live-tracking-app-default-rtdb.firebaseio.com https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Live Map - HR10 Transit</title>
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <style>
+    body { padding-bottom: 0; overflow: hidden; height: 100dvh; }
+    #fullMap { position: fixed; inset: 0; width: 100%; height: 100dvh; z-index: 1; background: #EEF2F6; }
+    .full-top-blend {
+      position: fixed; top: 0; left: 0; right: 0; height: 96px; z-index: 50; pointer-events: none;
+      background: linear-gradient(180deg, rgba(246, 248, 251, 0.92) 0%, rgba(246, 248, 251, 0.35) 60%, rgba(246, 248, 251, 0) 100%);
+      transition: background 0.35s ease;
+    }
+    body.state-live .full-top-blend {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.34) 0%, rgba(16, 185, 129, 0.10) 60%, rgba(16, 185, 129, 0) 100%);
+    }
+    body.state-possible .full-top-blend {
+      background: linear-gradient(180deg, rgba(245, 158, 11, 0.28) 0%, rgba(245, 158, 11, 0.08) 60%, rgba(245, 158, 11, 0) 100%);
+    }
+    .map-float-top {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: 14px; right: 14px;
+      max-width: 440px; margin: 0 auto;
+      z-index: 100;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      pointer-events: none;
+    }
+    .map-float-top > * { pointer-events: auto; }
+    .map-float-bottom {
+      position: fixed;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      left: 12px; right: 12px;
+      max-width: 440px; margin: 0 auto;
+      z-index: 100;
+    }
+    .floating-tools {
+      display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 10px;
+    }
+    .tool-fab {
+      width: 42px; height: 42px; border-radius: 50%;
+      border: 1px solid var(--border); background: #FFFFFF; color: var(--navy);
+      box-shadow: var(--shadow-md); cursor: pointer;
+      display: grid; place-items: center;
+      position: relative;
+    }
+    .tool-fab:active { transform: scale(0.92); }
+    .tool-fab.blue { background: var(--google-blue); color: #FFFFFF; border-color: transparent; }
+    .tool-fab.bell-glow {
+      color: var(--google-blue);
+      border-color: rgba(26, 115, 232, 0.28);
+      animation: bellAmbientGlow 2.6s ease-in-out infinite;
+    }
+    .tool-fab.bell-glow.has-fresh {
+      color: var(--live-green-dark);
+      border-color: rgba(16, 185, 129, 0.45);
+      animation: bellFreshGlow 2s ease-in-out infinite;
+    }
+
+    .map-status-sheet {
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(14px);
+      border-radius: 20px;
+      padding: 13px 15px;
+      box-shadow: var(--shadow-md);
+      border: 1px solid var(--border);
+    }
+    .sheet-handle {
+      width: 34px; height: 4px; background: #CBD5E1;
+      border-radius: 999px; margin: 0 auto 10px;
+    }
+    .sheet-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .sheet-refresh-btn {
+      width: 42px; height: 42px; border-radius: 50%;
+      border: none; background: var(--google-blue); color: #FFFFFF;
+      display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
+    }
+    .sheet-refresh-btn:active { transform: scale(0.93); }
+    .sheet-actions {
+      display: flex; gap: 8px; margin-top: 10px; padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div id="fullMap"></div>
+  <div class="full-top-blend"></div>
+
+  <div class="map-float-top">
+    <a href="./index.html" class="icon-btn" id="backIcon" aria-label="Back to Home"></a>
+    <span class="btn-white-pill" id="routeInfoPill">Verified Road - 34 km - 62m</span>
+  </div>
+
+  <div class="map-float-bottom">
+    <div class="floating-tools">
+      <button type="button" id="mapBellBtn" class="tool-fab bell-glow" title="Quick Bus Updates" aria-label="Quick Bus Updates">
+        <span id="mapBellIcon"></span>
+        <span class="updates-fab-dot" style="top:7px; right:8px;"></span>
+      </button>
+      <button type="button" id="fitBtn" class="tool-fab" title="Fit Full Route"></button>
+      <button type="button" id="toggleStyleBtn" class="tool-fab" title="Switch Map Style"></button>
+      <button type="button" id="locateBtn" class="tool-fab blue" title="My Location"></button>
+    </div>
+
+    <!-- Distinct Glowing Where-is-my-Train Style "Inside this bus?" Card -->
+    <div class="wimt-glow-inside-card" id="mapInsideCard">
+      <div class="wimt-glow-left">
+        <div class="wimt-glow-pulse" id="mapInsideIcon"></div>
+        <div style="min-width:0;">
+          <div class="inside-bus-label" id="mapInsideTitle">Inside this bus?</div>
+          <div class="inside-bus-sub" id="mapInsideSub">Share live GPS - Auto-detects road &amp; direction</div>
+        </div>
+      </div>
+      <button type="button" class="toggle-switch" id="mapInsideToggle" role="switch" aria-checked="false" aria-label="Inside this bus toggle"></button>
+    </div>
+
+    <!-- Clean Map Status Sheet -->
+    <div class="map-status-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-row">
+        <div style="min-width:0;">
+          <div id="liveTitle" style="font-size:14px; font-weight:700; color:var(--navy);">Nobody is sharing live location right now</div>
+          <div id="liveSub" style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Tap any stop or purple update pin on the road</div>
+        </div>
+        <button type="button" id="refreshBtn" class="sheet-refresh-btn" aria-label="Refresh"></button>
+      </div>
+      <div class="sheet-actions">
+        <a href="https://www.google.com/maps/dir/28.99643,77.02378/29.11285,76.94575/29.15355,76.80238" target="_blank" rel="noopener" id="viewGmapsBtn" class="btn-white-pill" style="flex:1; color:var(--google-blue);">
+          <span id="gmapBtnIcon"></span>
+          <span id="gmapBtnText">View Route in Google Maps</span>
+        </a>
+        <a href="./stops.html" class="btn-white-pill">Full Line</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="./data/route-config.js"></script>
+  <script src="./js/dataLoader.js"></script>
+  <script src="./js/geoGuard.js"></script>
+  <script src="./js/busEngine.js"></script>
+  <script src="./js/liveService.js"></script>
+  <script src="./js/uiCommon.js"></script>
+  <script>
+    (function () {
+      const UI = window.HR10_UI;
+      const DATA = window.HR10_DATA;
+      const ENGINE = window.HR10_ENGINE;
+      const LIVE = window.HR10_LIVE;
+      const config = DATA.getConfigSync();
+
+      document.getElementById('backIcon').innerHTML = UI.ICONS.back;
+      document.getElementById('mapBellIcon').innerHTML = UI.ICONS.bell;
+      document.getElementById('mapInsideIcon').innerHTML = UI.ICONS.radio;
+      document.getElementById('fitBtn').innerHTML = UI.ICONS.fit;
+      document.getElementById('refreshBtn').innerHTML = UI.ICONS.refresh;
+      document.getElementById('toggleStyleBtn').innerHTML = UI.ICONS.layers;
+      document.getElementById('locateBtn').innerHTML = UI.ICONS.crosshair;
+      document.getElementById('gmapBtnIcon').innerHTML = UI.ICONS.gmapPin;
+
+      if (!config) return;
+      const variant = DATA.getSelectedVariant();
+
+      let map = null;
+      let currentStyle = 'positron';
+      let isSwitching = false;
+      let isRefreshing = false;
+      let busMarkers = [];
+      let userMarker = null;
+
+      function clearBusMarkers() {
+        busMarkers.forEach(function (m) { try { m.remove(); } catch (e) {} });
+        busMarkers = [];
+      }
+
+      function syncMapInsideCard() {
+        const st = LIVE.getBroadcastState();
+        const card = document.getElementById('mapInsideCard');
+        const toggle = document.getElementById('mapInsideToggle');
+        const title = document.getElementById('mapInsideTitle');
+        const sub = document.getElementById('mapInsideSub');
+
+        if (st.active) {
+          card.classList.add('active');
+          toggle.classList.add('on');
+          toggle.setAttribute('aria-checked', 'true');
+          if (st.status === 'checking_road') {
+            title.textContent = 'Checking main road...';
+            sub.textContent = 'Verifying your GPS on HR10 route';
+          } else if (st.status === 'detecting_direction') {
+            title.textContent = 'On HR10 Road';
+            sub.textContent = 'Detecting bus direction...';
+          } else {
+            title.textContent = 'Live GPS Broadcasting';
+            sub.textContent = (st.detectedDir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat') +
+              (st.nearestStop ? ' - ' + st.nearestStop : '');
+          }
+        } else {
+          card.classList.remove('active');
+          toggle.classList.remove('on');
+          toggle.setAttribute('aria-checked', 'false');
+          title.textContent = 'Inside this bus?';
+          sub.textContent = 'Share live GPS - Auto-detects road & direction';
+        }
+      }
+
+      function refreshLiveUI() {
+        const live = LIVE.getAnyActiveLive();
+        const possibleList = ENGINE.getPossibilityBuses(config, variant);
+        const mapAlerts = LIVE.getMapVisibleAlerts();
+
+        document.getElementById('mapBellBtn').classList.toggle('has-fresh', mapAlerts.length > 0);
+        if (map && map.hr10RenderAlerts) {
+          map.hr10RenderAlerts(mapAlerts);
+        }
+
+        const titleEl = document.getElementById('liveTitle');
+        const subEl = document.getElementById('liveSub');
+        const gmapLink = document.getElementById('viewGmapsBtn');
+        const gmapTxt = document.getElementById('gmapBtnText');
+
+        document.body.classList.remove('state-live', 'state-possible');
+        clearBusMarkers();
+
+        if (live) {
+          document.body.classList.add('state-live');
+          const dirName = live.directionId === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat';
+          titleEl.style.color = '#059669';
+          titleEl.textContent = 'Live near ' + (live.stop || 'HR10 Road');
+          subEl.textContent = dirName + ' - ' + (live.ageMin === 0 ? 'Just now' : live.ageMin + 'm ago') +
+            (live.speed_kmh ? ' - ' + live.speed_kmh + ' km/h' : '');
+
+          if (typeof live.lat === 'number' && typeof live.lng === 'number') {
+            const pinUrl = UI.getGoogleMapsPinUrl(live.lat, live.lng);
+            gmapLink.href = pinUrl;
+            gmapTxt.textContent = 'View Bus in Google Maps';
+
+            if (map && window.maplibregl) {
+              const popupHtml =
+                '<div style="font-weight:700; font-size:13.5px;">HR10 Live: ' + UI.escapeHtml(dirName) + '</div>' +
+                '<div style="font-size:12px; color:#059669; font-weight:600; margin-top:2px;">Near ' + UI.escapeHtml(live.stop || 'HR10 Road') + '</div>' +
+                '<a href="' + UI.escapeHtml(pinUrl) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; margin-top:7px; font-size:12px; font-weight:700; color:#1A73E8; text-decoration:none;">' +
+                  UI.ICONS.gmapPin + '<span>View in Google Maps</span></a>';
+              busMarkers.push(
+                new window.maplibregl.Marker({ element: UI.createBusOrbElement('live'), anchor: 'center' })
+                  .setLngLat([live.lng, live.lat])
+                  .setPopup(new window.maplibregl.Popup({ offset: 18 }).setHTML(popupHtml))
+                  .addTo(map)
+              );
+            }
+          }
+        } else if (possibleList.length > 0) {
+          document.body.classList.add('state-possible');
+          titleEl.style.color = '#B45309';
+          if (possibleList.length === 1) {
+            const p0 = possibleList[0];
+            titleEl.textContent = '1 bus likely near ' + p0.estStop.name;
+            subEl.textContent = 'No live GPS - Estimated from ' + ENGINE.minutesToTime(ENGINE.timeToMinutes(p0.trip.departure_time)) + ' schedule';
+          } else {
+            titleEl.textContent = possibleList.length + ' buses possible on route';
+            subEl.textContent = 'No live GPS - Tap any glowing amber zone for bus time';
+          }
+          gmapLink.href = 'https://www.google.com/maps/dir/28.99643,77.02378/29.11285,76.94575/29.15355,76.80238';
+          gmapTxt.textContent = 'View Route in Google Maps';
+
+          if (map && window.maplibregl && map.hr10GetRoadCoords) {
+            const roadCoords = map.hr10GetRoadCoords();
+            possibleList.forEach(function (item) {
+              const pt = window.HR10_GEOGUARD.interpolateAlongPolyline(roadCoords, item.mapRatio);
+              if (pt) {
+                const dirName = item.directionId === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat';
+                const depStr = ENGINE.minutesToTime(ENGINE.timeToMinutes(item.trip.departure_time));
+                const popupHtml =
+                  '<div style="font-weight:700; font-size:13px;">Possible Bus Zone</div>' +
+                  '<div style="font-size:12px; color:#B45309; font-weight:700; margin-top:2px;">' + UI.escapeHtml(depStr) + ' • ' + UI.escapeHtml(dirName) + '</div>' +
+                  '<div style="font-size:11.5px; color:#5F6C82; margin-top:2px;">' + UI.escapeHtml(item.trip.variant_label) + ' • Likely near ' + UI.escapeHtml(item.estStop.name) + '</div>' +
+                  '<div style="font-size:11px; color:#94A3B8; margin-top:3px;">Schedule estimate (no live GPS)</div>';
+                // Pure soft glowing amber zone only — zero solid dot!
+                busMarkers.push(
+                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible'), anchor: 'center' })
+                    .setLngLat([pt.lng, pt.lat])
+                    .setPopup(new window.maplibregl.Popup({ offset: 14 }).setHTML(popupHtml))
+                    .addTo(map)
+                );
+              }
+            });
+          }
+        } else {
+          titleEl.style.color = '#1E243B';
+          titleEl.textContent = 'Nobody is sharing live location right now';
+          subEl.textContent = mapAlerts.length
+            ? mapAlerts.length + ' community update pin(s) visible on map'
+            : 'Tap any main-road stop for Google Maps directions';
+          gmapLink.href = 'https://www.google.com/maps/dir/28.99643,77.02378/29.11285,76.94575/29.15355,76.80238';
+          gmapTxt.textContent = 'View Route in Google Maps';
+        }
+        syncMapInsideCard();
+      }
+
+      // Attach Minimised Bell Bottom-Sheet directly on Full Map View
+      UI.attachBellMiniSheet(document.getElementById('mapBellBtn'), config, refreshLiveUI);
+
+      document.getElementById('fitBtn').addEventListener('click', function () {
+        if (map && map.hr10FitRoute) map.hr10FitRoute();
+      });
+
+      document.getElementById('toggleStyleBtn').addEventListener('click', function () {
+        if (!map || isSwitching) return;
+        isSwitching = true;
+        try {
+          currentStyle = currentStyle === 'positron' ? 'liberty' : 'positron';
+          map.setStyle(UI.MAP_STYLES[currentStyle]);
+          UI.showToast(currentStyle === 'positron' ? 'Clean Light Map' : 'Detailed Liberty Map');
+        } finally {
+          setTimeout(function () { isSwitching = false; }, 750);
+        }
+      });
+
+      document.getElementById('refreshBtn').addEventListener('click', async function () {
+        if (isRefreshing) return;
+        isRefreshing = true;
+        UI.showToast('Syncing live bus & updates...');
+        try {
+          await Promise.all([LIVE.fetchLiveFromFirebase(), LIVE.fetchAlertsFromFirebase()]);
+          refreshLiveUI();
+        } finally {
+          isRefreshing = false;
+        }
+      });
+
+      document.getElementById('locateBtn').addEventListener('click', function () {
+        if (!map || !navigator.geolocation) {
+          UI.showToast('GPS not available');
+          return;
+        }
+        UI.showToast('Finding your GPS location...');
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            const lngLat = [pos.coords.longitude, pos.coords.latitude];
+            if (window.maplibregl) {
+              if (!userMarker) {
+                const el = document.createElement('div');
+                el.className = 'user-dot';
+                userMarker = new window.maplibregl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
+              } else {
+                userMarker.setLngLat(lngLat);
+              }
+              map.flyTo({ center: lngLat, zoom: 14.5 });
+            }
+          },
+          function () { UI.showToast('Please allow Location permission'); },
+          { enableHighAccuracy: true, timeout: 6000 }
+        );
+      });
+
+      document.getElementById('mapInsideToggle').addEventListener('click', function () {
+        if (LIVE.getBroadcastState().active) {
+          LIVE.stopBroadcast();
+          UI.showToast('Stopped live sharing');
+          syncMapInsideCard();
+          return;
+        }
+        LIVE.startSmartBusBroadcast(config, {
+          onStateChange: syncMapInsideCard,
+          onNotInBus: function (distM) { UI.showNotInBusBanner(distM); syncMapInsideCard(); },
+          onDirectionDetected: function (dir) {
+            UI.showToast('Detected: ' + (dir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat'));
+          },
+          onSynced: function (dir, stopName) {
+            UI.showToast('Live synced near ' + stopName);
+            refreshLiveUI();
+          },
+          onError: function (msg) { UI.showToast(msg); syncMapInsideCard(); }
+        });
+      });
+
+      syncMapInsideCard();
+
+      UI.createVerifiedRoadMap('fullMap', config, {
+        variantId: variant,
+        style: UI.MAP_STYLES.positron,
+        pitch: 15,
+        fitPadding: { top: 82, bottom: 295, left: 30, right: 30 },
+        onRouteReady: function () { refreshLiveUI(); }
+      }).then(function (m) {
+        map = m;
+        refreshLiveUI();
+      });
+
+      LIVE.startSmartPolling(refreshLiveUI);
+      setInterval(function () { if (document.visibilityState === 'visible') { refreshLiveUI(); } }, 30000);
+    })();
+  </script>
+</body>
+</html>
