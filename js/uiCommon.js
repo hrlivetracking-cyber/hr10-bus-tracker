@@ -1,0 +1,540 @@
+/* XSS-Hardened UI Engine + Custom Asset Renderer + Minimised Bell Sheet + Verified 196-Pt Road Map */
+window.HR10_UI = (function () {
+  const ICONS = {
+    bus: '<svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="14" rx="3"/><path d="M4 11h16"/><path d="M8 18v2"/><path d="M16 18v2"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/></svg>',
+    busXs: '<svg class="icon icon-xs" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="14" rx="3"/><path d="M4 11h16"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/></svg>',
+    shield: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg>',
+    back: '<svg class="icon" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
+    close: '<svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    chevronDown: '<svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
+    crosshair: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>',
+    layers: '<svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>',
+    refresh: '<svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+    fit: '<svg class="icon" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>',
+    gmapPin: '<svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.5"/></svg>',
+    map: '<svg class="icon" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
+    bell: '<svg class="icon" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    bellXs: '<svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    radio: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/></svg>'
+  };
+
+  let toastEl = null;
+  let toastTimer = null;
+  let alertBannerEl = null;
+  let alertBannerTimer = null;
+  let mapLibrePromise = null;
+
+  // Strict HTML encoder to prevent Stored/Reflected XSS in all dynamic views & MapLibre popups
+  function escapeHtml(val) {
+    return String(val == null ? '' : val)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderBrandAsset(containerEl, type, sizeClass) {
+    if (!containerEl) return;
+    const cfg = window.HR10_ROUTE_CONFIG || {};
+    const branding = cfg.branding || {};
+    const rawSrc = type === 'app'
+      ? (branding.app_icon || './assets/app-icon.png')
+      : (branding.bus_icon || './assets/bus-icon.png');
+    // Only allow safe local relative asset paths
+    const src = /^\.\/assets\/[a-zA-Z0-9._-]+$/.test(rawSrc) ? rawSrc : './assets/bus-icon.png';
+    const fallbackSvg = sizeClass === 'asset-bus-img-xs' ? ICONS.busXs : ICONS.bus;
+
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = type === 'app' ? 'HR10 App Icon' : 'Bus Icon';
+    img.className = sizeClass || (type === 'app' ? 'asset-app-img' : 'asset-bus-img');
+    img.onerror = function () {
+      containerEl.innerHTML = fallbackSvg;
+    };
+    containerEl.innerHTML = '';
+    containerEl.appendChild(img);
+  }
+
+  function ensureMapLibreLoaded() {
+    if (window.maplibregl) return Promise.resolve(window.maplibregl);
+    if (mapLibrePromise) return mapLibrePromise;
+
+    mapLibrePromise = new Promise(function (resolve) {
+      if (!document.querySelector('link[data-ml-css]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.setAttribute('data-ml-css', '1');
+        css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+        document.head.appendChild(css);
+      }
+      const sc = document.createElement('script');
+      sc.src = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+      sc.async = true;
+      sc.onload = function () { resolve(window.maplibregl || null); };
+      sc.onerror = function () { resolve(null); };
+      document.head.appendChild(sc);
+    });
+    return mapLibrePromise;
+  }
+
+  function showToast(msg) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = 'toast-container';
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = String(msg || '');
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove('show');
+    }, 2500);
+  }
+
+  function showNotInBusBanner(distanceMeters) {
+    if (!alertBannerEl) {
+      alertBannerEl = document.createElement('div');
+      alertBannerEl.className = 'not-in-bus-banner';
+      alertBannerEl.innerHTML =
+        '<div>' +
+          '<div class="not-in-bus-text">Sorry! Looks like you are not inside the bus.</div>' +
+          '<div class="not-in-bus-sub" id="notInBusSub"></div>' +
+        '</div>' +
+        '<button type="button" class="banner-close-btn" aria-label="Close">' + ICONS.close + '</button>';
+      alertBannerEl.querySelector('.banner-close-btn').addEventListener('click', function () {
+        alertBannerEl.classList.remove('show');
+      });
+      document.body.appendChild(alertBannerEl);
+    }
+    const sub = alertBannerEl.querySelector('#notInBusSub');
+    if (sub) {
+      sub.textContent = Number.isFinite(distanceMeters)
+        ? 'You are ~' + Math.round(distanceMeters) + 'm away from the HR10 main bus road.'
+        : 'Move onto the HR10 main bus road to share live bus location.';
+    }
+    alertBannerEl.classList.add('show');
+    clearTimeout(alertBannerTimer);
+    alertBannerTimer = setTimeout(function () {
+      alertBannerEl.classList.remove('show');
+    }, 5200);
+  }
+
+  function getGoogleMapsPinUrl(lat, lng) {
+    const la = Number(lat), ln = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln)) return 'https://maps.google.com/';
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(la.toFixed(5) + ',' + ln.toFixed(5));
+  }
+
+  function getGoogleMapsDirUrl(lat, lng) {
+    const la = Number(lat), ln = Number(lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln)) return 'https://maps.google.com/';
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(la.toFixed(5) + ',' + ln.toFixed(5));
+  }
+
+  function createBusOrbElement(mode) {
+    const el = document.createElement('div');
+    if (mode === 'live') {
+      el.className = 'bus-orb live';
+      el.innerHTML = '<span class="bus-orb-halo"></span><span class="bus-orb-ring"></span><span class="bus-orb-core"></span>';
+      renderBrandAsset(el.querySelector('.bus-orb-core'), 'bus', 'asset-bus-img-xs');
+      return el;
+    }
+    // Pure soft glowing amber zone ONLY (inner animated spans keep MapLibre root transform intact!)
+    el.className = 'bus-orb possible';
+    el.innerHTML = '<span class="bus-orb-zone-core"></span><span class="bus-orb-zone-wave"></span>';
+    return el;
+  }
+
+  function createAlertPinElement() {
+    const el = document.createElement('div');
+    el.className = 'alert-map-pin';
+    el.innerHTML = ICONS.bellXs;
+    return el;
+  }
+
+  function attachBellMiniSheet(triggerEl, config, onAfterPost) {
+    if (!triggerEl || !config) return;
+
+    let backdrop = document.getElementById('bellSheetBackdrop');
+    let sheet = document.getElementById('bellMiniSheet');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'bellSheetBackdrop';
+      backdrop.className = 'sheet-backdrop';
+      document.body.appendChild(backdrop);
+
+      sheet = document.createElement('section');
+      sheet.id = 'bellMiniSheet';
+      sheet.className = 'bell-mini-sheet';
+      sheet.setAttribute('aria-label', 'Live Bus Updates');
+      sheet.innerHTML =
+        '<div class="sheet-grabber"></div>' +
+        '<div class="sheet-top-bar">' +
+          '<div class="sheet-title">Quick Bus Update</div>' +
+          '<button type="button" class="icon-btn" id="closeBellSheetBtn" style="width:32px; height:32px;" aria-label="Close">' + ICONS.close + '</button>' +
+        '</div>' +
+        '<div id="bellSheetBody"></div>' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0 8px;">' +
+          '<span style="font-size:12px; font-weight:700; color:var(--text-secondary);">Recent Community Updates</span>' +
+          '<a href="./map.html" style="font-size:12px; font-weight:700; color:var(--google-blue); text-decoration:none;">View on Map</a>' +
+        '</div>' +
+        '<div id="bellSheetFeed"></div>';
+      document.body.appendChild(sheet);
+    }
+
+    let currentGeo = null;
+    let selectedDir = 'sonipat_to_khanpur';
+    let lastPostTs = 0;
+    let isPosting = false;
+
+    function closeSheet() {
+      backdrop.classList.remove('open');
+      sheet.classList.remove('open');
+    }
+
+    backdrop.onclick = closeSheet;
+    sheet.querySelector('#closeBellSheetBtn').onclick = closeSheet;
+
+    async function renderMiniFeed() {
+      const feedEl = sheet.querySelector('#bellSheetFeed');
+      const list = await window.HR10_LIVE.fetchAlertsFromFirebase();
+      if (!list.length) {
+        feedEl.innerHTML = '<div class="mini-feed-item"><span style="font-size:12px; color:var(--text-secondary);">No recent updates yet.</span></div>';
+        return;
+      }
+      feedEl.innerHTML = list.slice(0, 3).map(function (u, i) {
+        const ageMin = Math.max(0, Math.floor((Date.now() - u.ts) / 60000));
+        return '<div class="mini-feed-item ' + (i === 0 ? 'latest' : '') + '">' +
+          '<span style="color:var(--google-blue); margin-top:2px;">' + ICONS.bellXs + '</span>' +
+          '<div style="min-width:0;">' +
+            '<div style="font-size:12.5px; font-weight:700; color:var(--navy);">' + escapeHtml(u.stop) + ' - ' + escapeHtml(u.msg) + '</div>' +
+            (u.matchedBus ? '<div style="font-size:11px; color:#059669; font-weight:600; margin-top:1px;">' + escapeHtml(u.matchedBus) + '</div>' : '') +
+            '<div style="font-size:10.5px; color:var(--text-secondary); margin-top:2px;">' + (ageMin === 0 ? 'Just now' : ageMin + 'm ago') + '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function renderZoneControls() {
+      const bodyEl = sheet.querySelector('#bellSheetBody');
+
+      if (!currentGeo) {
+        bodyEl.innerHTML =
+          '<div class="sheet-zone-box">' +
+            '<div><div class="sheet-zone-title">Checking your location...</div>' +
+            '<div class="sheet-zone-sub">Verifying if you are near HR10 road or bus stand</div></div>' +
+            '<span style="color:var(--google-blue);">' + ICONS.crosshair + '</span>' +
+          '</div>';
+        return;
+      }
+
+      if (currentGeo.error) {
+        bodyEl.innerHTML =
+          '<div class="not-nearby-box">' +
+            '<div class="not-nearby-title">You are not near the bus route</div>' +
+            '<div class="not-nearby-sub">' + escapeHtml(currentGeo.error) + '</div>' +
+            '<button type="button" class="btn-white-pill" id="recheckBellGpsBtn" style="margin-top:10px;">Re-check GPS</button>' +
+          '</div>';
+        bodyEl.querySelector('#recheckBellGpsBtn').onclick = checkGpsNow;
+        return;
+      }
+
+      if (currentGeo.alertZone === 'off_route') {
+        bodyEl.innerHTML =
+          '<div class="not-nearby-box">' +
+            '<div class="not-nearby-title">You are not near the bus route</div>' +
+            '<div class="not-nearby-sub">You are ~' + Math.round(currentGeo.distanceFromRoadM) + 'm away from the HR10 bus route.</div>' +
+            '<button type="button" class="btn-white-pill" id="recheckBellGpsBtn" style="margin-top:10px;">Re-check Location</button>' +
+          '</div>';
+        bodyEl.querySelector('#recheckBellGpsBtn').onclick = checkGpsNow;
+        return;
+      }
+
+      if (currentGeo.alertZone === 'terminal' && currentGeo.terminal) {
+        selectedDir = currentGeo.terminal.direction_id;
+        const stopObj = config.stops.find(s => s.id === currentGeo.terminal.id) || currentGeo.nearestStop;
+        const match = window.HR10_ENGINE.matchBusAtStopNow(config, stopObj, selectedDir);
+        const matchTxt = match ? match.label : 'HR10 Scheduled Bus';
+
+        bodyEl.innerHTML =
+          '<div class="sheet-zone-box zone-terminal">' +
+            '<div>' +
+              '<div class="sheet-zone-title">At ' + escapeHtml(currentGeo.terminal.name) + '</div>' +
+              '<div class="sheet-zone-sub">' + escapeHtml(matchTxt) + '</div>' +
+            '</div>' +
+            '<button type="button" class="icon-btn" id="recheckBellGpsBtn" style="width:32px; height:32px;" title="Refresh GPS">' + ICONS.crosshair + '</button>' +
+          '</div>' +
+          '<div class="report-options-grid cols-3">' +
+            '<button type="button" class="report-action-btn" data-msg="Bus start ho gayi"><span>Bus start ho gayi</span><span class="report-action-tag">Started</span></button>' +
+            '<button type="button" class="report-action-btn" data-msg="Bus abhi khadi hai"><span>Bus abhi khadi hai</span><span class="report-action-tag">Waiting</span></button>' +
+            '<button type="button" class="report-action-btn" data-msg="Bus late hai"><span>Bus late hai</span><span class="report-action-tag">Late</span></button>' +
+          '</div>';
+
+        bodyEl.querySelector('#recheckBellGpsBtn').onclick = checkGpsNow;
+        bindReportButtons(bodyEl, currentGeo.terminal.name, currentGeo.terminal.id, matchTxt);
+        return;
+      }
+
+      const stopName = currentGeo.nearestStop ? currentGeo.nearestStop.name : 'HR10 Main Road';
+      const stopId = currentGeo.nearestStop ? currentGeo.nearestStop.id : '';
+      const match = window.HR10_ENGINE.matchBusAtStopNow(config, currentGeo.nearestStop, selectedDir);
+      const matchTxt = match ? match.label : 'HR10 Bus';
+
+      bodyEl.innerHTML =
+        '<div class="sheet-zone-box zone-ok">' +
+          '<div>' +
+            '<div class="sheet-zone-title">Near ' + escapeHtml(stopName) + '</div>' +
+            '<div class="sheet-zone-sub">' + Math.round(currentGeo.distanceFromRoadM) + 'm from HR10 road - ' + escapeHtml(matchTxt) + '</div>' +
+          '</div>' +
+          '<button type="button" class="icon-btn" id="recheckBellGpsBtn" style="width:32px; height:32px;" title="Refresh GPS">' + ICONS.crosshair + '</button>' +
+        '</div>' +
+        '<div class="segmented" style="margin-bottom:10px;">' +
+          '<button type="button" class="seg-btn ' + (selectedDir === 'sonipat_to_khanpur' ? 'active' : '') + '" data-bdir="sonipat_to_khanpur">Sonipat to Khanpur</button>' +
+          '<button type="button" class="seg-btn ' + (selectedDir === 'khanpur_to_sonipat' ? 'active' : '') + '" data-bdir="khanpur_to_sonipat">Khanpur to Sonipat</button>' +
+        '</div>' +
+        '<div class="report-options-grid">' +
+          '<button type="button" class="report-action-btn" data-msg="Bus ruki hui hai"><span>Bus ruki hui hai</span><span class="report-action-tag">Stopped</span></button>' +
+          '<button type="button" class="report-action-btn" data-msg="Bus chal padi"><span>Bus chal padi</span><span class="report-action-tag">Moving</span></button>' +
+        '</div>';
+
+      bodyEl.querySelector('#recheckBellGpsBtn').onclick = checkGpsNow;
+      bodyEl.querySelectorAll('[data-bdir]').forEach(function (b) {
+        b.onclick = function () {
+          selectedDir = b.dataset.bdir;
+          renderZoneControls();
+        };
+      });
+      bindReportButtons(bodyEl, stopName, stopId, matchTxt);
+    }
+
+    function bindReportButtons(bodyEl, stopName, stopId, matchTxt) {
+      bodyEl.querySelectorAll('.report-action-btn').forEach(function (btn) {
+        btn.onclick = async function () {
+          if (isPosting) return;
+          const elapsed = Date.now() - lastPostTs;
+          if (elapsed < 6000) {
+            showToast('Wait ' + Math.ceil((6000 - elapsed) / 1000) + 's before posting again');
+            return;
+          }
+          isPosting = true;
+          const origHtml = btn.innerHTML;
+          btn.textContent = 'Pinning on map...';
+          try {
+            const res = await window.HR10_LIVE.postGeoAlert({
+              directionId: selectedDir,
+              stopName: stopName,
+              stopId: stopId,
+              lat: currentGeo.snappedLat,
+              lng: currentGeo.snappedLng,
+              matchedBus: matchTxt,
+              message: btn.dataset.msg
+            });
+            lastPostTs = Date.now();
+            showToast(res.remote ? 'Update pinned on HR10 map!' : 'Saved locally (offline)');
+            await renderMiniFeed();
+            if (typeof onAfterPost === 'function') onAfterPost();
+          } finally {
+            btn.innerHTML = origHtml;
+            isPosting = false;
+          }
+        };
+      });
+    }
+
+    function checkGpsNow() {
+      currentGeo = null;
+      renderZoneControls();
+
+      if (!navigator.geolocation) {
+        currentGeo = { error: 'GPS is not supported on this browser.' };
+        renderZoneControls();
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          currentGeo = window.HR10_GEOGUARD.analyzePointOnRoute(pos.coords.latitude, pos.coords.longitude, config);
+          renderZoneControls();
+        },
+        function () {
+          currentGeo = { error: 'Location permission is required to verify you are near the HR10 route.' };
+          renderZoneControls();
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    triggerEl.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      backdrop.classList.add('open');
+      sheet.classList.add('open');
+      checkGpsNow();
+      renderMiniFeed();
+    });
+  }
+
+  const MAP_STYLES = {
+    positron: 'https://tiles.openfreemap.org/styles/positron',
+    liberty: 'https://tiles.openfreemap.org/styles/liberty'
+  };
+
+  function applyVerifiedRoadLayers(map, coords) {
+    if (!map || !coords || coords.length < 2) return;
+    try {
+      const feature = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
+      if (map.getSource('hr10-road')) {
+        map.getSource('hr10-road').setData(feature);
+        return;
+      }
+      map.addSource('hr10-road', { type: 'geojson', data: feature });
+      map.addLayer({
+        id: 'hr10-road-casing',
+        type: 'line',
+        source: 'hr10-road',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#FFFFFF', 'line-width': 8.5, 'line-opacity': 0.94 }
+      });
+      map.addLayer({
+        id: 'hr10-road-line',
+        type: 'line',
+        source: 'hr10-road',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#1A73E8', 'line-width': 5, 'line-opacity': 0.96 }
+      });
+    } catch (e) {}
+  }
+
+  async function createVerifiedRoadMap(containerId, config, options) {
+    const opts = options || {};
+    const ml = await ensureMapLibreLoaded();
+    if (!ml) return null;
+
+    const roadCoords = config.verified_road_path || [];
+    let map = null;
+    try {
+      map = new ml.Map({
+        container: containerId,
+        style: opts.style || MAP_STYLES.positron,
+        center: [76.91, 29.08],
+        zoom: 10.4,
+        pitch: opts.pitch || 0,
+        interactive: opts.interactive !== false,
+        fadeDuration: 0,
+        attributionControl: false
+      });
+    } catch (e) {
+      return null;
+    }
+
+    let stopMarkers = [];
+    let alertMarkers = [];
+    let isDestroyed = false;
+
+    function fitToRoute(durationMs) {
+      if (isDestroyed || !map || roadCoords.length < 2) return;
+      try {
+        const bounds = new ml.LngLatBounds();
+        roadCoords.forEach(c => bounds.extend(c));
+        map.fitBounds(bounds, { padding: opts.fitPadding || 34, duration: durationMs || 0 });
+      } catch (e) {}
+    }
+
+    function renderStopPins(variantId) {
+      if (isDestroyed || !map) return;
+      stopMarkers.forEach(m => { try { m.remove(); } catch (e) {} });
+      stopMarkers = [];
+
+      const stopList = window.HR10_ENGINE
+        ? window.HR10_ENGINE.getOrderedStops(config, 'sonipat_to_khanpur', variantId)
+        : config.stops;
+
+      stopList.filter(s => s.coordinates).forEach(function (s, idx) {
+        const isTerminal = idx === 0 || idx === stopList.length - 1;
+        const el = document.createElement('div');
+        el.className = 'stop-pin' + (isTerminal ? ' terminal' : '');
+        el.title = s.name;
+
+        const marker = new ml.Marker({ element: el, anchor: 'center' }).setLngLat([s.coordinates.lng, s.coordinates.lat]);
+        if (opts.interactive !== false) {
+          const gmapDir = getGoogleMapsDirUrl(s.coordinates.lat, s.coordinates.lng);
+          marker.setPopup(new ml.Popup({ offset: 14 }).setHTML(
+            '<div style="font-weight:700; font-size:13.5px;">' + escapeHtml(s.name) + '</div>' +
+            '<div style="font-size:11.5px; color:#5F6C82; margin-top:2px;">Main Road Stop - ' + escapeHtml(s.km_from_sonipat) + ' km</div>' +
+            '<a href="' + escapeHtml(gmapDir) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block; margin-top:6px; font-size:12px; font-weight:700; color:#1A73E8; text-decoration:none;">Get directions in Google Maps</a>'
+          ));
+        }
+        marker.addTo(map);
+        stopMarkers.push(marker);
+      });
+    }
+
+    function renderCommunityAlertsOnMap(alerts) {
+      if (isDestroyed || !map) return;
+      alertMarkers.forEach(m => { try { m.remove(); } catch (e) {} });
+      alertMarkers = [];
+
+      (alerts || []).forEach(function (a) {
+        if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng)) return;
+        const ageMin = Math.max(0, Math.floor((Date.now() - a.ts) / 60000));
+        const marker = new ml.Marker({ element: createAlertPinElement(), anchor: 'center' }).setLngLat([a.lng, a.lat]);
+        if (opts.interactive !== false) {
+          marker.setPopup(new ml.Popup({ offset: 16 }).setHTML(
+            '<div style="font-weight:700; font-size:12.5px; color:#4F46E5;">Community Update</div>' +
+            '<div style="font-weight:700; font-size:13.5px; margin-top:2px;">' + escapeHtml(a.msg) + '</div>' +
+            '<div style="font-size:11.5px; color:#5F6C82; margin-top:3px;">Location: <strong>' + escapeHtml(a.stop) + '</strong></div>' +
+            (a.matchedBus ? '<div style="font-size:11.5px; color:#059669; font-weight:600; margin-top:2px;">Bus: ' + escapeHtml(a.matchedBus) + '</div>' : '') +
+            '<div style="font-size:11px; color:#94A3B8; margin-top:3px;">Reported ' + (ageMin === 0 ? 'just now' : ageMin + 'm ago') + '</div>'
+          ));
+        }
+        marker.addTo(map);
+        alertMarkers.push(marker);
+      });
+    }
+
+    const initialVariant = opts.variantId || (window.HR10_DATA ? window.HR10_DATA.getSelectedVariant() : 'all');
+
+    map.on('style.load', function () {
+      if (isDestroyed) return;
+      applyVerifiedRoadLayers(map, roadCoords);
+      if (typeof opts.onStyleReady === 'function') opts.onStyleReady(map, roadCoords);
+    });
+
+    map.on('load', function () {
+      if (isDestroyed) return;
+      renderStopPins(initialVariant);
+      fitToRoute(0);
+      if (typeof opts.onRouteReady === 'function') opts.onRouteReady(roadCoords);
+    });
+
+    const onResize = function () { if (!isDestroyed && map) map.resize(); };
+    window.addEventListener('resize', onResize);
+    window.addEventListener('pagehide', function () {
+      isDestroyed = true;
+      window.removeEventListener('resize', onResize);
+      try { map.remove(); } catch (e) {}
+    });
+
+    map.hr10FitRoute = function () { fitToRoute(380); };
+    map.hr10SetVariant = renderStopPins;
+    map.hr10GetRoadCoords = function () { return roadCoords; };
+    map.hr10RenderAlerts = renderCommunityAlertsOnMap;
+    return map;
+  }
+
+  return {
+    ICONS,
+    MAP_STYLES,
+    escapeHtml,
+    renderBrandAsset,
+    ensureMapLibreLoaded,
+    showToast,
+    showNotInBusBanner,
+    getGoogleMapsPinUrl,
+    getGoogleMapsDirUrl,
+    createBusOrbElement,
+    attachBellMiniSheet,
+    createVerifiedRoadMap
+  };
+})();
