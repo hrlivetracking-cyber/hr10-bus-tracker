@@ -999,3 +999,15 @@
   font-size: 12px; font-weight: 700; color: var(--google-blue);
   text-decoration: none; margin-top: 4px; word-break: break-all;
 }
+
+/* Subtle Google-style Beta Tag */
+.beta-chip {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--google-blue-soft);
+  color: var(--google-blue);
+  line-height: 1.2;
+}
