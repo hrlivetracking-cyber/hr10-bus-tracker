@@ -1,10 +1,11 @@
 /**
- * HR10 Transit — Dual-Mode Live Service (Cloudflare Worker Proxy + Direct REST Fallback)
- * - When `config.firebase.proxyURL` is set:
- *     * 1 single GET /api/state per 20s (served from Cloudflare 15s Edge Cache!)
- *     * POST /api/live & POST /api/alert go exclusively through Worker (Firebase URL & Secret stay 100% hidden)
- * - When `proxyURL` is empty (""):
- *     * Falls back seamlessly to direct Firebase RTDB REST API for quick local testing
+ * HR10 Transit - Dual-Mode Live Service (Cloudflare Worker Proxy + Native Capacitor Background GPS)
+ * v1.2.0-beta:
+ * - Zero location requests on startup (trust-first progressive permissions).
+ * - Notification permission helper for startup & foreground service readiness.
+ * - Native @capacitor/geolocation for on-demand Map & Quick-Update checks.
+ * - Native @capacitor-community/background-geolocation for persistent background GPS sharing with notification.
+ * - Graceful web browser fallback when opened outside the APK.
  */
 window.HR10_LIVE = (function () {
   const DEFAULT_PROXY_URL = 'https://hr10-api.hrlivetracking.workers.dev';
@@ -12,8 +13,11 @@ window.HR10_LIVE = (function () {
   const CACHE_LIVE_KEY = 'hr10_fb_live_cache_beta1';
   const CACHE_ALERTS_KEY = 'hr10_fb_alerts_cache_beta1';
   const BROADCAST_KEY = 'hr10_in_bus_state_beta1';
+  const NATIVE_WATCHER_KEY = 'hr10_native_watcher_id_beta1';
   const LAST_WRITE_KEY = 'hr10_last_write_ts_beta1';
-  const EXPIRE_MS = 10 * 60 * 1000;
+
+  const EXPIRE_MS = 10 * 60 * 1000;          // Server bus dot expires after 10 min of silence
+  const BROADCAST_MAX_MS = 75 * 60 * 1000;   // Full 62-min Sonipat-Khanpur trip + buffer
   const ALERT_MAP_TTL_MS = 35 * 60 * 1000;
   const POLL_MS = 20000;
   const WRITE_THROTTLE_MS = 20000;
@@ -30,9 +34,149 @@ window.HR10_LIVE = (function () {
 
   let pollTimer = null;
   let pollVisibilityHandler = null;
-  let watchId = null;
+  let webWatchId = null;
+  let nativeWatcherId = null;
   let firstRoadSample = null;
 
+  /* ---------- Native Capacitor Plugin Helpers ---------- */
+  function isNativeApk() {
+    try {
+      return Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function getCapPlugin(name) {
+    try {
+      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[name]) {
+        return window.Capacitor.Plugins[name];
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function getNotificationPermissionStatus() {
+    const ln = getCapPlugin('LocalNotifications');
+    if (isNativeApk() && ln && typeof ln.checkPermissions === 'function') {
+      try {
+        const res = await ln.checkPermissions();
+        return (res && res.display) ? res.display : 'prompt';
+      } catch (e) {
+        return 'prompt';
+      }
+    }
+    if (typeof window.Notification !== 'undefined') {
+      if (window.Notification.permission === 'granted') return 'granted';
+      if (window.Notification.permission === 'denied') return 'denied';
+      return 'prompt';
+    }
+    return 'unsupported';
+  }
+
+  async function requestNotificationPermission() {
+    const ln = getCapPlugin('LocalNotifications');
+    if (isNativeApk() && ln && typeof ln.requestPermissions === 'function') {
+      try {
+        const res = await ln.requestPermissions();
+        return (res && res.display) ? res.display : 'denied';
+      } catch (e) {
+        return 'denied';
+      }
+    }
+    if (typeof window.Notification !== 'undefined' && typeof window.Notification.requestPermission === 'function') {
+      try {
+        const res = await window.Notification.requestPermission();
+        return res === 'granted' ? 'granted' : 'denied';
+      } catch (e) {
+        return 'denied';
+      }
+    }
+    return 'unsupported';
+  }
+
+  async function checkLocationPermissionStatus() {
+    const geo = getCapPlugin('Geolocation');
+    if (isNativeApk() && geo && typeof geo.checkPermissions === 'function') {
+      try {
+        const res = await geo.checkPermissions();
+        return (res && (res.location || res.coarseLocation)) || 'prompt';
+      } catch (e) {
+        return 'prompt';
+      }
+    }
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      try {
+        const st = await navigator.permissions.query({ name: 'geolocation' });
+        return st.state || 'prompt';
+      } catch (e) {}
+    }
+    return 'prompt';
+  }
+
+  async function requestLocationPermission() {
+    const geo = getCapPlugin('Geolocation');
+    if (isNativeApk() && geo && typeof geo.requestPermissions === 'function') {
+      try {
+        const res = await geo.requestPermissions();
+        const status = (res && (res.location || res.coarseLocation)) || 'denied';
+        return status === 'granted' ? 'granted' : 'denied';
+      } catch (e) {
+        return 'denied';
+      }
+    }
+    return 'prompt';
+  }
+
+  function openAppLocationSettings() {
+    const bg = getCapPlugin('BackgroundGeolocation');
+    if (isNativeApk() && bg && typeof bg.openSettings === 'function') {
+      try { bg.openSettings(); return true; } catch (e) {}
+    }
+    return false;
+  }
+
+  // Unified one-time GPS fetch: uses native Capacitor Geolocation on APK, navigator.geolocation on web
+  async function getCurrentPositionSafe(options) {
+    const opts = Object.assign({ enableHighAccuracy: true, timeout: 8000, maximumAge: 4000, requestPermission: true }, options || {});
+    const geo = getCapPlugin('Geolocation');
+
+    if (isNativeApk() && geo && typeof geo.getCurrentPosition === 'function') {
+      if (opts.requestPermission) {
+        const status = await checkLocationPermissionStatus();
+        if (status !== 'granted') {
+          const req = await requestLocationPermission();
+          if (req !== 'granted') {
+            const err = new Error('Location permission denied');
+            err.code = 1;
+            throw err;
+          }
+        }
+      }
+      const pos = await geo.getCurrentPosition({
+        enableHighAccuracy: opts.enableHighAccuracy,
+        timeout: opts.timeout,
+        maximumAge: opts.maximumAge
+      });
+      return pos;
+    }
+
+    if (!navigator.geolocation) {
+      const err = new Error('GPS is not supported on this device.');
+      err.code = 2;
+      throw err;
+    }
+
+    return new Promise(function (resolve, reject) {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: opts.enableHighAccuracy,
+        timeout: opts.timeout,
+        maximumAge: opts.maximumAge
+      });
+    });
+  }
+
+  /* ---------- Core Config & Sanitizers ---------- */
   function getDbUrl() {
     const cfg = window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.firebase;
     return (cfg && cfg.databaseURL) ? cfg.databaseURL : DEFAULT_DB_URL;
@@ -145,7 +289,7 @@ window.HR10_LIVE = (function () {
       .sort(function (a, b) { return b.ts - a.ts; });
   }
 
-  // Single combined state fetch when Cloudflare Worker proxyURL is configured
+  /* ---------- Network Sync (Cloudflare Worker) ---------- */
   async function syncAllState() {
     const proxy = getProxyUrl();
     if (proxy) {
@@ -172,6 +316,7 @@ window.HR10_LIVE = (function () {
       const state = await syncAllState();
       return state.live;
     }
+    if (!getDbUrl()) return readCache(CACHE_LIVE_KEY, {});
     try {
       const res = await fetchWithTimeout(getDbUrl() + '/live/hr10.json', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -240,7 +385,7 @@ window.HR10_LIVE = (function () {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return { ok: true, remote: true, data: compact };
       }
-
+      if (!getDbUrl()) return { ok: true, remote: false, data: compact };
       const res = await fetchWithTimeout(getDbUrl() + '/live/hr10/' + directionId + '.json', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -284,6 +429,7 @@ window.HR10_LIVE = (function () {
         });
         return { ok: true, remote: res.ok, data: alertObj };
       }
+      if (!getDbUrl()) return { ok: true, remote: false, data: alertObj };
       const rand4 = Math.random().toString(36).slice(2, 6).replace(/[^a-z0-9]/g, '0').padEnd(4, '0');
       const key = 'a_' + now + '_' + rand4;
       const res = await fetchWithTimeout(getDbUrl() + '/alerts/hr10/' + key + '.json', {
@@ -303,6 +449,7 @@ window.HR10_LIVE = (function () {
       const state = await syncAllState();
       return state.alerts;
     }
+    if (!getDbUrl()) return getCachedRecentAlerts();
     try {
       const res = await fetchWithTimeout(getDbUrl() + '/alerts/hr10.json?orderBy="$key"&limitToLast=8', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -357,99 +504,207 @@ window.HR10_LIVE = (function () {
     }
   }
 
+  /* ---------- Smart Bus Broadcast (Native Background GPS + Web Fallback) ---------- */
   function getBroadcastState() {
     const st = readCache(BROADCAST_KEY, { active: false, detectedDir: null, status: 'idle' });
-    if (st.active && st.startedAt && Date.now() - st.startedAt > EXPIRE_MS) {
+    if (st.active && st.startedAt && Date.now() - st.startedAt > BROADCAST_MAX_MS) {
       const expired = { active: false, detectedDir: null, status: 'idle' };
       writeCache(BROADCAST_KEY, expired);
+      clearNativeWatcherSilently();
       return expired;
     }
     return st;
   }
 
-  function stopBroadcast() {
-    if (watchId !== null && navigator.geolocation) {
-      try { navigator.geolocation.clearWatch(watchId); } catch (e) {}
-      watchId = null;
+  async function clearNativeWatcherSilently() {
+    const bg = getCapPlugin('BackgroundGeolocation');
+    let savedId = nativeWatcherId;
+    try {
+      if (!savedId) savedId = localStorage.getItem(NATIVE_WATCHER_KEY) || null;
+      localStorage.removeItem(NATIVE_WATCHER_KEY);
+    } catch (e) {}
+    nativeWatcherId = null;
+    if (bg && savedId && typeof bg.removeWatcher === 'function') {
+      try { await bg.removeWatcher({ id: savedId }); } catch (e) {}
     }
+  }
+
+  function stopBroadcast() {
+    if (webWatchId !== null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(webWatchId); } catch (e) {}
+      webWatchId = null;
+    }
+    clearNativeWatcherSilently();
     firstRoadSample = null;
     writeCache(BROADCAST_KEY, { active: false, detectedDir: null, status: 'idle' });
   }
 
-  function startSmartBusBroadcast(config, callbacks) {
-    const cb = callbacks || {};
-    if (!navigator.geolocation) {
-      if (cb.onError) cb.onError('GPS is not supported on this browser.');
+  async function handleIncomingGpsPoint(lat, lng, speedKmh, config, cb) {
+    const st = getBroadcastState();
+    if (!st.active) {
+      stopBroadcast();
+      if (cb.onStateChange) cb.onStateChange(getBroadcastState());
       return;
     }
-    if (watchId !== null) {
-      try { navigator.geolocation.clearWatch(watchId); } catch (e) {}
-      watchId = null;
+
+    const geo = window.HR10_GEOGUARD.analyzePointOnRoute(lat, lng, config);
+    if (!geo.onMainRoad) {
+      stopBroadcast();
+      if (cb.onNotInBus) cb.onNotInBus(geo.distanceFromRoadM);
+      if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+      return;
     }
+
+    const currentSample = { lat: lat, lng: lng, progressKm: geo.progressKm, ts: Date.now() };
+    let detectedDir = st.detectedDir;
+
+    if (!detectedDir) {
+      if (!firstRoadSample) {
+        firstRoadSample = currentSample;
+        writeCache(BROADCAST_KEY, {
+          active: true,
+          detectedDir: null,
+          status: 'detecting_direction',
+          nearestStop: geo.nearestStop ? geo.nearestStop.name : 'HR10 Road',
+          backgroundNative: Boolean(st.backgroundNative),
+          startedAt: st.startedAt
+        });
+        if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+        return;
+      }
+
+      detectedDir = window.HR10_GEOGUARD.detectDirection(firstRoadSample, currentSample);
+      if (!detectedDir) return;
+      writeCache(BROADCAST_KEY, {
+        active: true,
+        detectedDir: detectedDir,
+        status: 'broadcasting',
+        nearestStop: geo.nearestStop ? geo.nearestStop.name : 'HR10 Road',
+        backgroundNative: Boolean(st.backgroundNative),
+        startedAt: st.startedAt
+      });
+      if (cb.onDirectionDetected) cb.onDirectionDetected(detectedDir);
+      if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+    }
+
+    const stopName = geo.nearestStop ? geo.nearestStop.name : 'HR10 Main Road';
+    const stopId = geo.nearestStop ? geo.nearestStop.id : '';
+    const res = await publishLive(detectedDir, {
+      lat: geo.snappedLat,
+      lng: geo.snappedLng,
+      km: geo.progressKm,
+      speed_kmh: speedKmh,
+      stopId: stopId,
+      stopName: stopName,
+      message: 'Live bus near ' + stopName
+    }, !st.hasPublishedOnce);
+
+    if (!res.throttled) {
+      writeCache(BROADCAST_KEY, {
+        active: true,
+        detectedDir: detectedDir,
+        status: 'broadcasting',
+        nearestStop: stopName,
+        hasPublishedOnce: true,
+        backgroundNative: Boolean(st.backgroundNative),
+        startedAt: st.startedAt
+      });
+      if (cb.onSynced) cb.onSynced(detectedDir, stopName, res.remote);
+      if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+    }
+  }
+
+  async function startSmartBusBroadcast(config, callbacks, resumeState) {
+    const cb = callbacks || {};
+    const bg = getCapPlugin('BackgroundGeolocation');
+    const useNativeBg = Boolean(isNativeApk() && bg && typeof bg.addWatcher === 'function');
+
+    // Clean any previous active watcher first
+    if (webWatchId !== null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(webWatchId); } catch (e) {}
+      webWatchId = null;
+    }
+    await clearNativeWatcherSilently();
     firstRoadSample = null;
 
-    writeCache(BROADCAST_KEY, { active: true, detectedDir: null, status: 'checking_road', startedAt: Date.now() });
+    const initialState = resumeState && resumeState.active ? {
+      active: true,
+      detectedDir: resumeState.detectedDir || null,
+      status: resumeState.status || 'checking_road',
+      nearestStop: resumeState.nearestStop || '',
+      hasPublishedOnce: Boolean(resumeState.hasPublishedOnce),
+      backgroundNative: useNativeBg,
+      startedAt: resumeState.startedAt || Date.now()
+    } : {
+      active: true,
+      detectedDir: null,
+      status: 'checking_road',
+      backgroundNative: useNativeBg,
+      startedAt: Date.now()
+    };
+
+    writeCache(BROADCAST_KEY, initialState);
     if (cb.onStateChange) cb.onStateChange(getBroadcastState());
 
-    watchId = navigator.geolocation.watchPosition(
-      async function (pos) {
-        const st = getBroadcastState();
-        if (!st.active) {
-          stopBroadcast();
-          if (cb.onStateChange) cb.onStateChange(getBroadcastState());
-          return;
+    // 1. NATIVE ANDROID APK PATH (Persistent Background GPS + Foreground Notification)
+    if (useNativeBg) {
+      try {
+        // Ensure Notification permission on Android 13+ so Foreground Service notification displays cleanly
+        const notifStatus = await getNotificationPermissionStatus();
+        if (notifStatus !== 'granted') {
+          await requestNotificationPermission();
         }
 
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
+        const id = await bg.addWatcher(
+          {
+            backgroundTitle: 'HR10 Live Bus Sharing Active',
+            backgroundMessage: 'Sharing live bus location on HR10 route. Tap to open or stop.',
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 25
+          },
+          function (location, error) {
+            if (error) {
+              if (error.code === 'NOT_AUTHORIZED') {
+                stopBroadcast();
+                if (cb.onPermissionDenied) {
+                  cb.onPermissionDenied();
+                } else if (cb.onError) {
+                  cb.onError('Location permission denied. Enable GPS in App Settings to share.');
+                }
+                if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+              }
+              return;
+            }
+            if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return;
+            const speedKmh = location.speed && location.speed > 0 ? Math.max(0, location.speed * 3.6) : 0;
+            handleIncomingGpsPoint(location.latitude, location.longitude, speedKmh, config, cb);
+          }
+        );
+
+        nativeWatcherId = id;
+        try { localStorage.setItem(NATIVE_WATCHER_KEY, String(id)); } catch (e) {}
+        return;
+      } catch (e) {
+        stopBroadcast();
+        if (cb.onError) cb.onError('Could not start background GPS. Check Location & Notification permissions.');
+        if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+        return;
+      }
+    }
+
+    // 2. WEB BROWSER FALLBACK PATH
+    if (!navigator.geolocation) {
+      stopBroadcast();
+      if (cb.onError) cb.onError('GPS is not supported on this browser.');
+      if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+      return;
+    }
+
+    webWatchId = navigator.geolocation.watchPosition(
+      function (pos) {
         const speedKmh = pos.coords.speed ? Math.max(0, pos.coords.speed * 3.6) : 0;
-
-        const geo = window.HR10_GEOGUARD.analyzePointOnRoute(lat, lng, config);
-        if (!geo.onMainRoad) {
-          stopBroadcast();
-          if (cb.onNotInBus) cb.onNotInBus(geo.distanceFromRoadM);
-          if (cb.onStateChange) cb.onStateChange(getBroadcastState());
-          return;
-        }
-
-        const currentSample = { lat: lat, lng: lng, progressKm: geo.progressKm, ts: Date.now() };
-        if (!firstRoadSample) {
-          firstRoadSample = currentSample;
-          writeCache(BROADCAST_KEY, {
-            active: true, detectedDir: null, status: 'detecting_direction',
-            nearestStop: geo.nearestStop ? geo.nearestStop.name : 'HR10 Road', startedAt: st.startedAt
-          });
-          if (cb.onStateChange) cb.onStateChange(getBroadcastState());
-          return;
-        }
-
-        let detectedDir = st.detectedDir;
-        if (!detectedDir) {
-          detectedDir = window.HR10_GEOGUARD.detectDirection(firstRoadSample, currentSample);
-          if (!detectedDir) return;
-          writeCache(BROADCAST_KEY, {
-            active: true, detectedDir: detectedDir, status: 'broadcasting',
-            nearestStop: geo.nearestStop ? geo.nearestStop.name : 'HR10 Road', startedAt: st.startedAt
-          });
-          if (cb.onDirectionDetected) cb.onDirectionDetected(detectedDir);
-          if (cb.onStateChange) cb.onStateChange(getBroadcastState());
-        }
-
-        const stopName = geo.nearestStop ? geo.nearestStop.name : 'HR10 Main Road';
-        const stopId = geo.nearestStop ? geo.nearestStop.id : '';
-        const res = await publishLive(detectedDir, {
-          lat: geo.snappedLat, lng: geo.snappedLng, km: geo.progressKm, speed_kmh: speedKmh,
-          stopId: stopId, stopName: stopName, message: 'Live bus near ' + stopName
-        }, !st.hasPublishedOnce);
-
-        if (!res.throttled) {
-          writeCache(BROADCAST_KEY, {
-            active: true, detectedDir: detectedDir, status: 'broadcasting',
-            nearestStop: stopName, hasPublishedOnce: true, startedAt: st.startedAt
-          });
-          if (cb.onSynced) cb.onSynced(detectedDir, stopName, res.remote);
-          if (cb.onStateChange) cb.onStateChange(getBroadcastState());
-        }
+        handleIncomingGpsPoint(pos.coords.latitude, pos.coords.longitude, speedKmh, config, cb);
       },
       function (err) {
         stopBroadcast();
@@ -464,15 +719,30 @@ window.HR10_LIVE = (function () {
     );
   }
 
+  function resumeBroadcastIfActive(config, callbacks) {
+    const st = getBroadcastState();
+    if (st && st.active) {
+      startSmartBusBroadcast(config, callbacks, st);
+    }
+  }
+
+  // On pagehide: stop foreground polling only; DO NOT kill native Android background GPS service!
   window.addEventListener('pagehide', function () {
     stopSmartPolling();
-    if (watchId !== null && navigator.geolocation) {
-      try { navigator.geolocation.clearWatch(watchId); } catch (e) {}
-      watchId = null;
+    if (!isNativeApk() && webWatchId !== null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(webWatchId); } catch (e) {}
+      webWatchId = null;
     }
   });
 
   return {
+    isNativeApk,
+    getNotificationPermissionStatus,
+    requestNotificationPermission,
+    checkLocationPermissionStatus,
+    requestLocationPermission,
+    openAppLocationSettings,
+    getCurrentPositionSafe,
     fetchWithTimeout,
     syncAllState,
     fetchLiveFromFirebase,
@@ -487,6 +757,7 @@ window.HR10_LIVE = (function () {
     stopSmartPolling,
     getBroadcastState,
     startSmartBusBroadcast,
+    resumeBroadcastIfActive,
     stopBroadcast
   };
 })();

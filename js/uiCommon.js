@@ -346,23 +346,15 @@ window.HR10_UI = (function () {
       currentGeo = null;
       renderZoneControls();
 
-      if (!navigator.geolocation) {
-        currentGeo = { error: 'GPS is not supported on this browser.' };
-        renderZoneControls();
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        function (pos) {
+      window.HR10_LIVE.getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 8000, requestPermission: true })
+        .then(function (pos) {
           currentGeo = window.HR10_GEOGUARD.analyzePointOnRoute(pos.coords.latitude, pos.coords.longitude, config);
           renderZoneControls();
-        },
-        function () {
+        })
+        .catch(function () {
           currentGeo = { error: 'Location permission is required to verify you are near the HR10 route.' };
           renderZoneControls();
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
+        });
     }
 
     triggerEl.addEventListener('click', function (e) {
@@ -523,8 +515,113 @@ window.HR10_UI = (function () {
     return map;
   }
 
+
+  /* Clean, trust-first startup Notification Prompt (NEVER requests location on startup) */
+  async function maybePromptNotificationsOnStart() {
+    const KEY = 'hr10_notif_prompt_done_v1';
+    try {
+      if (localStorage.getItem(KEY)) return;
+    } catch (e) {}
+
+    if (!window.HR10_LIVE || typeof window.HR10_LIVE.getNotificationPermissionStatus !== 'function') return;
+    const current = await window.HR10_LIVE.getNotificationPermissionStatus();
+    if (current === 'granted' || current === 'unsupported') {
+      try { localStorage.setItem(KEY, current); } catch (e) {}
+      return;
+    }
+
+    setTimeout(function () {
+      if (document.getElementById('hr10NotifBackdrop')) return;
+      const backdrop = document.createElement('div');
+      backdrop.id = 'hr10NotifBackdrop';
+      backdrop.className = 'perm-modal-backdrop';
+
+      const card = document.createElement('div');
+      card.className = 'perm-modal-card';
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-modal', 'true');
+      card.setAttribute('aria-labelledby', 'hr10NotifTitle');
+      card.innerHTML =
+        '<div class="perm-modal-icon">' + ICONS.bell + '</div>' +
+        '<div class="perm-modal-title" id="hr10NotifTitle">Allow HR10 Notifications?</div>' +
+        '<div class="perm-modal-desc">Receive bus updates and keep live trip sharing active if you choose to share later. Your location is not requested now.</div>' +
+        '<div class="perm-modal-actions">' +
+          '<button type="button" class="perm-btn-secondary" id="hr10NotifSkip">Not now</button>' +
+          '<button type="button" class="perm-btn-primary" id="hr10NotifAllow">Allow</button>' +
+        '</div>';
+
+      backdrop.appendChild(card);
+      document.body.appendChild(backdrop);
+      requestAnimationFrame(function () { backdrop.classList.add('open'); });
+
+      function closeModal(flag) {
+        try { localStorage.setItem(KEY, flag); } catch (e) {}
+        backdrop.classList.remove('open');
+        setTimeout(function () { backdrop.remove(); }, 220);
+      }
+
+      document.getElementById('hr10NotifSkip').addEventListener('click', function () {
+        closeModal('dismissed');
+      });
+
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop) closeModal('dismissed');
+      });
+
+      document.getElementById('hr10NotifAllow').addEventListener('click', async function () {
+        closeModal('asked');
+        const res = await window.HR10_LIVE.requestNotificationPermission();
+        if (res === 'granted') {
+          showToast('Notifications enabled');
+        } else {
+          showToast('Notifications kept off');
+        }
+      });
+    }, 550);
+  }
+
+  function showLocationSettingsPrompt() {
+    if (document.getElementById('hr10LocSettingsBackdrop')) return;
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hr10LocSettingsBackdrop';
+    backdrop.className = 'perm-modal-backdrop';
+
+    const card = document.createElement('div');
+    card.className = 'perm-modal-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.innerHTML =
+      '<div class="perm-modal-icon">' + ICONS.pin + '</div>' +
+      '<div class="perm-modal-title">Location Permission Required</div>' +
+      '<div class="perm-modal-desc">Live bus sharing needs Location access to verify you are on the HR10 main road and share updates in the background.</div>' +
+      '<div class="perm-modal-actions">' +
+        '<button type="button" class="perm-btn-secondary" id="hr10LocClose">Cancel</button>' +
+        '<button type="button" class="perm-btn-primary" id="hr10LocSettings">Open Settings</button>' +
+      '</div>';
+
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+    requestAnimationFrame(function () { backdrop.classList.add('open'); });
+
+    function close() {
+      backdrop.classList.remove('open');
+      setTimeout(function () { backdrop.remove(); }, 220);
+    }
+
+    document.getElementById('hr10LocClose').addEventListener('click', close);
+    backdrop.addEventListener('click', function (e) { if (e.target === backdrop) close(); });
+    document.getElementById('hr10LocSettings').addEventListener('click', function () {
+      close();
+      if (!window.HR10_LIVE.openAppLocationSettings()) {
+        showToast('Enable Location permission in Phone Settings');
+      }
+    });
+  }
+
   return {
     ICONS,
+    maybePromptNotificationsOnStart,
+    showLocationSettingsPrompt,
     MAP_STYLES,
     escapeHtml,
     renderBrandAsset,
