@@ -1011,3 +1011,87 @@
   color: var(--google-blue);
   line-height: 1.2;
 }
+
+/* Clean Progressive Permission Modal (Zero-Emoji Google Minimalist) */
+.perm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 32, 50, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+  z-index: 9990;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease);
+}
+.perm-modal-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.perm-modal-card {
+  width: 100%;
+  max-width: 408px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 20px 18px 18px;
+  box-shadow: var(--shadow-md);
+  transform: translateY(18px);
+  transition: transform 0.22s var(--ease);
+}
+.perm-modal-backdrop.open .perm-modal-card {
+  transform: translateY(0);
+}
+.perm-modal-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--google-blue-soft);
+  color: var(--google-blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.perm-modal-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.perm-modal-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.perm-modal-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.48;
+  margin-bottom: 16px;
+}
+.perm-modal-actions {
+  display: flex;
+  gap: 10px;
+}
+.perm-btn-secondary,
+.perm-btn-primary {
+  flex: 1;
+  border: none;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.perm-btn-secondary {
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+.perm-btn-primary {
+  background: var(--google-blue);
+  color: #FFFFFF;
+}
