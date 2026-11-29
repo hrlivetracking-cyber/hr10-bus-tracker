@@ -1,11 +1,14 @@
 {
   "name": "hr10-transit",
-  "version": "1.0.0-beta.1",
+  "version": "1.2.0-beta",
   "private": true,
-  "description": "Unofficial open-source community bus tracker for Sonipat - Khanpur Kalan (HR10)",
+  "description": "Unofficial open-source community bus tracker for Sonipat - Khanpur Kalan (HR10) with background GPS sharing",
   "dependencies": {
     "@capacitor/core": "^6.1.2",
-    "@capacitor/android": "^6.1.2"
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/geolocation": "^6.0.1",
+    "@capacitor/local-notifications": "^6.1.1",
+    "@capacitor-community/background-geolocation": "^1.2.26"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2"

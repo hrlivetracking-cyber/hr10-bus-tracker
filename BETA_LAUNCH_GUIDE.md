@@ -1,21 +1,21 @@
-# HR10 Transit — Final Beta Launch Checklist
+# HR10 Transit - Beta v1.2 APK Launch Guide
 
-Your Cloudflare Worker API (`https://hr10-api.hrlivetracking.workers.dev`) is already pre-configured in `data/route-config.js`, `data/route-config.json`, and `js/liveService.js`, and no raw database URLs or backend secrets are included in this repository.
+## What's Upgraded in Beta v1.2
+- **Trust-First Progressive Permissions:**
+  1. **App Open (Home):** Asks ONLY for **Notification** permission via a clean prompt (zero location popups on startup).
+  2. **Map Screen:** Requests foreground **Location** permission only when the user opens the Map or taps My Location.
+  3. **Live Bus Sharing ("Inside this bus?"):** Activates native Android **Background Geolocation Foreground Service** (`@capacitor-community/background-geolocation`) with a persistent notification bar so GPS keeps sharing smoothly even when the screen is locked or the app is minimized.
+- **Auto-Stop Safety:** Automatically stops background GPS and clears the notification when the user leaves the HR10 main road, toggles off, or completes the trip (75-min max safety cap).
+- **Cloudflare Proxy Pre-Configured:** All API traffic goes exclusively through `https://hr10-api.hrlivetracking.workers.dev`.
 
-## 1. Disconnect Git from `hr10-api` Worker
-- Open Cloudflare Dashboard -> **Workers & Pages** -> `hr10-api` -> **Settings** -> **Build** and disconnect Git so future pushes never overwrite your live API Worker code.
+## Steps to Build Your Upgraded APK
+1. Upload/replace the files from this folder into your GitHub repository (`hr10-bus-tracker`, `main` branch).
+2. Open GitHub **Actions** -> **Build HR10 Beta Android APK** -> **Run workflow**.
+3. Wait ~3-4 minutes for the green check and download **`HR10-Transit-Beta-v1.2-APK`** from Artifacts.
+4. Install on your Android phone and verify:
+   - First open asks ONLY for Notification permission (no location prompt).
+   - Opening Map asks for Location permission and shows your blue dot.
+   - Turning ON "Inside this bus?" on the HR10 road shows the persistent foreground notification and keeps updating `/api/state` even with the screen locked.
 
-## 2. Push to GitHub (`hr10-bus-tracker`)
-- Upload all files from this folder directly to the root of your GitHub repository (`main` branch).
-
-## 3. Host Web App on Cloudflare Pages
-- Cloudflare Dashboard -> **Workers & Pages** -> **Create** -> **Pages** -> **Connect to Git** -> select `hr10-bus-tracker`.
-- Build command: *(leave empty)* | Build output directory: `/` -> **Save and Deploy**.
-
-## 4. Build Beta Android APK
-- *(Optional auto-updating Beta APK)*: Add your new `.pages.dev` URL inside `capacitor.config.json` under `"server": { "url": "https://<your-site>.pages.dev", "androidScheme": "https" }` and commit.
-- Open GitHub **Actions** -> **Build HR10 Beta Android APK** -> **Run workflow**.
-- Download `HR10-Transit-Beta-APK` from Artifacts (~3-4 minutes), scan on VirusTotal, and publish under GitHub **Releases (`v1.0-beta`)**.
-
-## 5. Lock Firebase RTDB Rules
-- Paste `firebase_rules_proxy_locked.json` (`".read": false, ".write": false`) in Firebase Console -> Realtime Database -> Rules -> **Publish**, then verify `https://hr10-api.hrlivetracking.workers.dev/api/state` still returns JSON.
+## Optional: Auto-Updating Web Shell Inside APK
+Once your Cloudflare Pages site (`https://<your-site>.pages.dev`) is live, if you want future UI changes to update inside installed APKs automatically without reinstalling, add `"url": "https://<your-site>.pages.dev"` inside `"server"` in `capacitor.config.json` before running the workflow.

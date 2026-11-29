@@ -1,13 +1,12 @@
-# HR10 Transit (Beta v1.0)
+# HR10 Transit (Beta v1.2 - Native Background GPS Ready)
 
 Unofficial, open-source, zero-login community bus timetable and live corridor tracker for daily commuters between **Sonipat** and **Khanpur Kalan** (HR10 Purkhas corridor, Haryana).
 
-## Key Features
-- **Verified 34 km Main-Road Alignment:** 196-point road polyline rendered on MapLibre GL JS with strict road-corridor snapping.
-- **Complete 40-Bus Daily Schedule:** 20 departures Sonipat to Khanpur + 20 departures Khanpur to Sonipat (via Purkhas, Sekhpura, and Bajana-Purkhas).
-- **Live Community GPS & Multi-Bus Possibility Zones:** Real-time passenger location sharing with automatic main-road & direction verification, plus schedule-based glowing amber zones when no live GPS is active.
-- **Privacy & Security First:** Zero accounts, zero phone numbers, zero tracking cookies, XSS-hardened UI with CSP headers, and all API traffic routed through a Cloudflare Worker edge-cache proxy (`https://hr10-api.hrlivetracking.workers.dev`).
-- **Android APK Build Pipeline:** Automated Capacitor 6 Android APK workflow via GitHub Actions.
+## Highlights
+- **Trust-First Permissions:** Requests Notification permission on first open; requests Location only when opening the Map, posting a route alert, or turning on Live Bus Sharing.
+- **Native Background GPS Sharing (APK):** Uses `@capacitor-community/background-geolocation` + Android Foreground Service Notification so live bus updates keep working even with the screen locked.
+- **Verified 34 km Main-Road Corridor & 40 Daily Departures:** MapLibre GL JS with strict road snapping and schedule-based amber possibility zones.
+- **Cloudflare Worker Proxy:** All live GPS and community alerts route through `https://hr10-api.hrlivetracking.workers.dev` with 15-second edge caching and rate-limiting.
 
 ## Disclaimer
-This is an independent community project and is **not affiliated with Haryana Roadways** or any government body.
+Independent community utility — not affiliated with Haryana Roadways or any government authority.

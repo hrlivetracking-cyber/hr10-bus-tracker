@@ -170,22 +170,15 @@
       function checkGps() {
         currentGeo = null;
         renderCard();
-        if (!navigator.geolocation) {
-          currentGeo = { error: 'GPS not supported.' };
-          renderCard();
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          function (pos) {
+        LIVE.getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 8000, requestPermission: true })
+          .then(function (pos) {
             currentGeo = GEOGUARD.analyzePointOnRoute(pos.coords.latitude, pos.coords.longitude, config);
             renderCard();
-          },
-          function () {
+          })
+          .catch(function () {
             currentGeo = { error: 'Please allow Location permission.' };
             renderCard();
-          },
-          { enableHighAccuracy: true, timeout: 8000 }
-        );
+          });
       }
 
       document.getElementById('refreshBtn').onclick = function () { UI.showToast('Refreshing...'); loadFeed(); };

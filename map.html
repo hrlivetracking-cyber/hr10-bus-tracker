@@ -334,30 +334,51 @@
         }
       });
 
-      document.getElementById('locateBtn').addEventListener('click', function () {
-        if (!map || !navigator.geolocation) {
-          UI.showToast('GPS not available');
-          return;
+      function showUserDotOnMap(pos, shouldFly) {
+        if (!map || !window.maplibregl || !pos || !pos.coords) return;
+        const lngLat = [pos.coords.longitude, pos.coords.latitude];
+        if (!userMarker) {
+          const el = document.createElement('div');
+          el.className = 'user-dot';
+          userMarker = new window.maplibregl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
+        } else {
+          userMarker.setLngLat(lngLat);
         }
-        UI.showToast('Finding your GPS location...');
-        navigator.geolocation.getCurrentPosition(
-          function (pos) {
-            const lngLat = [pos.coords.longitude, pos.coords.latitude];
-            if (window.maplibregl) {
-              if (!userMarker) {
-                const el = document.createElement('div');
-                el.className = 'user-dot';
-                userMarker = new window.maplibregl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
-              } else {
-                userMarker.setLngLat(lngLat);
-              }
-              map.flyTo({ center: lngLat, zoom: 14.5 });
-            }
-          },
-          function () { UI.showToast('Please allow Location permission'); },
-          { enableHighAccuracy: true, timeout: 6000 }
-        );
+        if (shouldFly) map.flyTo({ center: lngLat, zoom: 14.5 });
+      }
+
+      function locateUserOnMap(shouldFly, silentOnDeny) {
+        if (!map) return;
+        if (shouldFly) UI.showToast('Finding your GPS location...');
+        LIVE.getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 7000, requestPermission: true })
+          .then(function (pos) {
+            showUserDotOnMap(pos, shouldFly);
+          })
+          .catch(function () {
+            if (!silentOnDeny) UI.showToast('Please allow Location permission');
+          });
+      }
+
+      document.getElementById('locateBtn').addEventListener('click', function () {
+        locateUserOnMap(true, false);
       });
+
+      const mapBroadcastCallbacks = {
+        onStateChange: syncMapInsideCard,
+        onNotInBus: function (distM) { UI.showNotInBusBanner(distM); syncMapInsideCard(); },
+        onDirectionDetected: function (dir) {
+          UI.showToast('Detected: ' + (dir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat'));
+        },
+        onSynced: function (dir, stopName) {
+          UI.showToast('Live synced near ' + stopName);
+          refreshLiveUI();
+        },
+        onPermissionDenied: function () {
+          UI.showLocationSettingsPrompt();
+          syncMapInsideCard();
+        },
+        onError: function (msg) { UI.showToast(msg); syncMapInsideCard(); }
+      };
 
       document.getElementById('mapInsideToggle').addEventListener('click', function () {
         if (LIVE.getBroadcastState().active) {
@@ -366,21 +387,11 @@
           syncMapInsideCard();
           return;
         }
-        LIVE.startSmartBusBroadcast(config, {
-          onStateChange: syncMapInsideCard,
-          onNotInBus: function (distM) { UI.showNotInBusBanner(distM); syncMapInsideCard(); },
-          onDirectionDetected: function (dir) {
-            UI.showToast('Detected: ' + (dir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat'));
-          },
-          onSynced: function (dir, stopName) {
-            UI.showToast('Live synced near ' + stopName);
-            refreshLiveUI();
-          },
-          onError: function (msg) { UI.showToast(msg); syncMapInsideCard(); }
-        });
+        LIVE.startSmartBusBroadcast(config, mapBroadcastCallbacks);
       });
 
       syncMapInsideCard();
+      LIVE.resumeBroadcastIfActive(config, mapBroadcastCallbacks);
 
       UI.createVerifiedRoadMap('fullMap', config, {
         variantId: variant,
@@ -391,6 +402,17 @@
       }).then(function (m) {
         map = m;
         refreshLiveUI();
+        // Ask location politely when user opens Map (once per session, never on Home startup)
+        try {
+          if (!sessionStorage.getItem('hr10_map_loc_prompted')) {
+            sessionStorage.setItem('hr10_map_loc_prompted', '1');
+            setTimeout(function () { locateUserOnMap(false, true); }, 450);
+          } else {
+            LIVE.checkLocationPermissionStatus().then(function (st) {
+              if (st === 'granted') locateUserOnMap(false, true);
+            });
+          }
+        } catch (e) {}
       });
 
       LIVE.startSmartPolling(refreshLiveUI);

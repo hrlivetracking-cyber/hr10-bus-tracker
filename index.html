@@ -357,6 +357,23 @@
         window.location.href = './map.html';
       });
 
+      const broadcastCallbacks = {
+        onStateChange: syncInsideToggle,
+        onNotInBus: function (distM) { UI.showNotInBusBanner(distM); syncInsideToggle(); },
+        onDirectionDetected: function (dir) {
+          UI.showToast('Detected: ' + (dir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat'));
+        },
+        onSynced: function (dir, stopName) {
+          UI.showToast('Live synced near ' + stopName);
+          updateMapGlowAndMarkers();
+        },
+        onPermissionDenied: function () {
+          UI.showLocationSettingsPrompt();
+          syncInsideToggle();
+        },
+        onError: function (msg) { UI.showToast(msg); syncInsideToggle(); }
+      };
+
       document.getElementById('insideBusToggle').addEventListener('click', function () {
         if (LIVE.getBroadcastState().active) {
           LIVE.stopBroadcast();
@@ -364,23 +381,14 @@
           syncInsideToggle();
           return;
         }
-        LIVE.startSmartBusBroadcast(config, {
-          onStateChange: syncInsideToggle,
-          onNotInBus: function (distM) { UI.showNotInBusBanner(distM); syncInsideToggle(); },
-          onDirectionDetected: function (dir) {
-            UI.showToast('Detected: ' + (dir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat'));
-          },
-          onSynced: function (dir, stopName) {
-            UI.showToast('Live synced near ' + stopName);
-            updateMapGlowAndMarkers();
-          },
-          onError: function (msg) { UI.showToast(msg); syncInsideToggle(); }
-        });
+        LIVE.startSmartBusBroadcast(config, broadcastCallbacks);
       });
 
       renderNextTimings();
       renderMiniSteps();
       syncInsideToggle();
+      LIVE.resumeBroadcastIfActive(config, broadcastCallbacks);
+      UI.maybePromptNotificationsOnStart();
 
       UI.createVerifiedRoadMap('homeMap', config, {
         variantId: variantSelect.value,
