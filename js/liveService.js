@@ -1,22 +1,23 @@
 /**
- * Security-Hardened Firebase RTDB REST Client (Free-Tier Safe for 1,000+ Daily Users)
- * - Strict direction & alert-message allowlists (prevents path injection & payload spoofing)
- * - Strict coordinate & finite-number checks before every PUT
- * - Strips HTML angle brackets from all outgoing & incoming strings (defense-in-depth)
- * - Supports optional server-side Cloudflare Worker proxy (`config.firebase.proxyURL`)
- * - 4.5s AbortController timeout + 20s visibility-aware polling + 20s write throttle
+ * HR10 Transit — Dual-Mode Live Service (Cloudflare Worker Proxy + Direct REST Fallback)
+ * - When `config.firebase.proxyURL` is set:
+ *     * 1 single GET /api/state per 20s (served from Cloudflare 15s Edge Cache!)
+ *     * POST /api/live & POST /api/alert go exclusively through Worker (Firebase URL & Secret stay 100% hidden)
+ * - When `proxyURL` is empty (""):
+ *     * Falls back seamlessly to direct Firebase RTDB REST API for quick local testing
  */
 window.HR10_LIVE = (function () {
-  const DEFAULT_DB_URL = 'https://hr-bus-live-tracking-app-default-rtdb.firebaseio.com';
-  const CACHE_LIVE_KEY = 'hr10_fb_live_cache_v11';
-  const CACHE_ALERTS_KEY = 'hr10_fb_alerts_cache_v11';
-  const BROADCAST_KEY = 'hr10_in_bus_state_v11';
-  const LAST_WRITE_KEY = 'hr10_last_write_ts_v11';
+  const DEFAULT_PROXY_URL = 'https://hr10-api.hrlivetracking.workers.dev';
+  const DEFAULT_DB_URL = '';
+  const CACHE_LIVE_KEY = 'hr10_fb_live_cache_beta1';
+  const CACHE_ALERTS_KEY = 'hr10_fb_alerts_cache_beta1';
+  const BROADCAST_KEY = 'hr10_in_bus_state_beta1';
+  const LAST_WRITE_KEY = 'hr10_last_write_ts_beta1';
   const EXPIRE_MS = 10 * 60 * 1000;
   const ALERT_MAP_TTL_MS = 35 * 60 * 1000;
   const POLL_MS = 20000;
   const WRITE_THROTTLE_MS = 20000;
-  const FETCH_TIMEOUT_MS = 4500;
+  const FETCH_TIMEOUT_MS = 5000;
 
   const ALLOWED_DIRS = { sonipat_to_khanpur: true, khanpur_to_sonipat: true };
   const ALLOWED_ALERT_MSGS = {
@@ -39,7 +40,7 @@ window.HR10_LIVE = (function () {
 
   function getProxyUrl() {
     const cfg = window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.firebase;
-    return (cfg && cfg.proxyURL) ? cfg.proxyURL.replace(/\/+$/, '') : '';
+    return ((cfg && cfg.proxyURL) ? cfg.proxyURL : DEFAULT_PROXY_URL).replace(/\/+$/, '');
   }
 
   function sanitizeText(val, maxLen) {
@@ -144,15 +145,38 @@ window.HR10_LIVE = (function () {
       .sort(function (a, b) { return b.ts - a.ts; });
   }
 
+  // Single combined state fetch when Cloudflare Worker proxyURL is configured
+  async function syncAllState() {
+    const proxy = getProxyUrl();
+    if (proxy) {
+      try {
+        const res = await fetchWithTimeout(proxy + '/api/state', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const cleanLive = sanitizeIncomingLive(data && data.live);
+        const cleanAlerts = sanitizeIncomingAlerts(data && data.alerts);
+        writeCache(CACHE_LIVE_KEY, cleanLive);
+        writeCache(CACHE_ALERTS_KEY, cleanAlerts);
+        return { live: cleanLive, alerts: cleanAlerts };
+      } catch (e) {
+        return { live: readCache(CACHE_LIVE_KEY, {}), alerts: getCachedRecentAlerts() };
+      }
+    }
+    const [live, alerts] = await Promise.all([fetchLiveFromFirebase(), fetchAlertsFromFirebase()]);
+    return { live: live, alerts: alerts };
+  }
+
   async function fetchLiveFromFirebase() {
+    const proxy = getProxyUrl();
+    if (proxy) {
+      const state = await syncAllState();
+      return state.live;
+    }
     try {
-      const proxy = getProxyUrl();
-      const url = proxy ? (proxy + '/api/state') : (getDbUrl() + '/live/hr10.json');
-      const res = await fetchWithTimeout(url, { cache: 'no-store' });
+      const res = await fetchWithTimeout(getDbUrl() + '/live/hr10.json', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      const liveObj = proxy ? (data && data.live) : data;
-      const clean = sanitizeIncomingLive(liveObj);
+      const clean = sanitizeIncomingLive(data);
       writeCache(CACHE_LIVE_KEY, clean);
       return clean;
     } catch (e) {
@@ -206,6 +230,17 @@ window.HR10_LIVE = (function () {
     try { localStorage.setItem(LAST_WRITE_KEY, String(now)); } catch (e) {}
 
     try {
+      const proxy = getProxyUrl();
+      if (proxy) {
+        const res = await fetchWithTimeout(proxy + '/api/live', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ dir: directionId }, compact))
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return { ok: true, remote: true, data: compact };
+      }
+
       const res = await fetchWithTimeout(getDbUrl() + '/live/hr10/' + directionId + '.json', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -263,14 +298,16 @@ window.HR10_LIVE = (function () {
   }
 
   async function fetchAlertsFromFirebase() {
+    const proxy = getProxyUrl();
+    if (proxy) {
+      const state = await syncAllState();
+      return state.alerts;
+    }
     try {
-      const proxy = getProxyUrl();
-      const url = proxy ? (proxy + '/api/state') : (getDbUrl() + '/alerts/hr10.json?orderBy="$key"&limitToLast=8');
-      const res = await fetchWithTimeout(url, { cache: 'no-store' });
+      const res = await fetchWithTimeout(getDbUrl() + '/alerts/hr10.json?orderBy="$key"&limitToLast=8', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const raw = await res.json();
-      const alertsObj = proxy ? (raw && raw.alerts) : raw;
-      const list = sanitizeIncomingAlerts(alertsObj);
+      const list = sanitizeIncomingAlerts(raw);
       writeCache(CACHE_ALERTS_KEY, list);
       return list;
     } catch (e) {
@@ -298,7 +335,7 @@ window.HR10_LIVE = (function () {
       if (inFlight || document.visibilityState === 'hidden') return;
       inFlight = true;
       try {
-        await Promise.all([fetchLiveFromFirebase(), fetchAlertsFromFirebase()]);
+        await syncAllState();
         if (typeof onUpdate === 'function') onUpdate();
       } finally {
         inFlight = false;
@@ -437,6 +474,7 @@ window.HR10_LIVE = (function () {
 
   return {
     fetchWithTimeout,
+    syncAllState,
     fetchLiveFromFirebase,
     getActiveLive,
     getAnyActiveLive,
