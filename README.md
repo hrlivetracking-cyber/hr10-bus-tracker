@@ -1,11 +1,13 @@
-# HR10 Transit — Beta v1.0 (Cloudflare + Capacitor APK Ready)
+# HR10 Transit (Beta v1.0)
 
-Unofficial, zero-login, open-source community bus tracker for Sonipat ↔ Khanpur Kalan (HR10).
+Unofficial, open-source, zero-login community bus timetable and live corridor tracker for daily commuters between **Sonipat** and **Khanpur Kalan** (HR10 Purkhas corridor, Haryana).
 
-## What's Inside Beta v1.0
-- **Frontend PWA**: Minimalist Google-clean UI, exact 196-point verified main-road vector (`34 km`), 40 daily verified departures, multi-bus soft amber possibility zones, live green bus orb, and smart 3-zone Bell quick-update sheet.
-- **Cloudflare Worker (`worker/cloudflare-worker.js`)**: Complete `/api/health`, `/api/state` (15s Edge Cache), `/api/live`, and `/api/alert` proxy with IP rate-limiting & corridor validation.
-- **Security-Hardened**: Full XSS escaping, strict CSP headers (`*.workers.dev` & `*.pages.dev` enabled), `.gitignore`, and locked Firebase rules (`firebase_rules_proxy_locked.json`).
-- **Auto-Build Android APK (`.github/workflows/build-apk.yml`)**: Capacitor 6 setup with GPS permissions & automatic Android launcher icon generation from `assets/app-icon.png`.
+## Key Features
+- **Verified 34 km Main-Road Alignment:** 196-point road polyline rendered on MapLibre GL JS with strict road-corridor snapping.
+- **Complete 40-Bus Daily Schedule:** 20 departures Sonipat to Khanpur + 20 departures Khanpur to Sonipat (via Purkhas, Sekhpura, and Bajana-Purkhas).
+- **Live Community GPS & Multi-Bus Possibility Zones:** Real-time passenger location sharing with automatic main-road & direction verification, plus schedule-based glowing amber zones when no live GPS is active.
+- **Privacy & Security First:** Zero accounts, zero phone numbers, zero tracking cookies, XSS-hardened UI with CSP headers, and all API traffic routed through a Cloudflare Worker edge-cache proxy (`https://hr10-api.hrlivetracking.workers.dev`).
+- **Android APK Build Pipeline:** Automated Capacitor 6 Android APK workflow via GitHub Actions.
 
-Read `BETA_LAUNCH_GUIDE.md` for step-by-step phone-friendly launch instructions.
+## Disclaimer
+This is an independent community project and is **not affiliated with Haryana Roadways** or any government body.
