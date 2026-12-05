@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://*.workers.dev https://*.pages.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10B981" />
   <title>HR10 Transit</title>
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="apple-touch-icon" href="./assets/app-icon.png" />
@@ -40,20 +41,26 @@
       </div>
 
       <div class="hero-timings-box">
-        <div class="hero-time-row">
+        <a href="./stops.html?dir=sonipat_to_khanpur" class="hero-time-row" id="nextUpLink" aria-label="View timeline for next Sonipat to Khanpur bus">
           <div class="hero-time-meta">
             <span>Next: Sonipat to Khanpur</span>
             <span class="hero-time-sub" id="nextUpVia">All Days</span>
           </div>
-          <strong id="nextUpTime">--:--</strong>
-        </div>
-        <div class="hero-time-row">
+          <div class="hero-time-right">
+            <strong id="nextUpTime">--:--</strong>
+            <span class="hero-time-chevron" id="nextUpChev"></span>
+          </div>
+        </a>
+        <a href="./stops.html?dir=khanpur_to_sonipat" class="hero-time-row" id="nextDnLink" aria-label="View timeline for next Khanpur to Sonipat bus">
           <div class="hero-time-meta">
             <span>Next: Khanpur to Sonipat</span>
             <span class="hero-time-sub" id="nextDnVia">All Days</span>
           </div>
-          <strong id="nextDnTime">--:--</strong>
-        </div>
+          <div class="hero-time-right">
+            <strong id="nextDnTime">--:--</strong>
+            <span class="hero-time-chevron" id="nextDnChev"></span>
+          </div>
+        </a>
       </div>
     </section>
 
@@ -138,6 +145,8 @@
       document.getElementById('infoBtn').innerHTML = UI.ICONS.shield;
       document.getElementById('selectChevron').innerHTML = UI.ICONS.chevronDown;
       document.getElementById('fabBellIcon').innerHTML = UI.ICONS.bell;
+      document.getElementById('nextUpChev').innerHTML = UI.ICONS.chevronRight;
+      document.getElementById('nextDnChev').innerHTML = UI.ICONS.chevronRight;
 
       if (!config) return;
 
@@ -147,6 +156,7 @@
       const deck = document.getElementById('homeDeck');
       const dots = document.querySelectorAll('.deck-dot');
       let miniDir = 'sonipat_to_khanpur';
+      let userPickedMiniDir = false;
       let homeMap = null;
       let busMarkers = [];
 
@@ -165,15 +175,29 @@
         if (upInfo.next) {
           document.getElementById('nextUpTime').textContent = ENGINE.minutesToTime(ENGINE.timeToMinutes(upInfo.next.departure_time));
           document.getElementById('nextUpVia').textContent = upInfo.next.variant_label + (upInfo.isTomorrow ? ' (Tomorrow)' : '');
+          document.getElementById('nextUpLink').href =
+            './stops.html?dir=sonipat_to_khanpur&dep=' + encodeURIComponent(upInfo.next.departure_time) +
+            '&variant=' + encodeURIComponent(upInfo.next.variant_id || variant);
         }
         if (dnInfo.next) {
           document.getElementById('nextDnTime').textContent = ENGINE.minutesToTime(ENGINE.timeToMinutes(dnInfo.next.departure_time));
           document.getElementById('nextDnVia').textContent = dnInfo.next.variant_label + (dnInfo.isTomorrow ? ' (Tomorrow)' : '');
+          document.getElementById('nextDnLink').href =
+            './stops.html?dir=khanpur_to_sonipat&dep=' + encodeURIComponent(dnInfo.next.departure_time) +
+            '&variant=' + encodeURIComponent(dnInfo.next.variant_id || variant);
         }
       }
 
       function renderMiniSteps() {
         const variant = variantSelect.value;
+        const anyLive = LIVE.getAnyActiveLive();
+        if (anyLive && !userPickedMiniDir && miniDir !== anyLive.directionId) {
+          miniDir = anyLive.directionId;
+          document.querySelectorAll('.mini-dir-btn').forEach(function (x) {
+            x.classList.toggle('active', x.dataset.mdir === miniDir);
+          });
+        }
+
         const stops = ENGINE.getOrderedStops(config, miniDir, variant);
         const info = ENGINE.getActiveAndNextTrip(config, miniDir, variant);
         const live = LIVE.getActiveLive(miniDir);
@@ -184,7 +208,7 @@
         let stateMode = 'idle';
         let possibleMap = {};
         if (live && live.stopId) {
-          const found = stops.findIndex(s => s.id === live.stopId);
+          const found = stops.findIndex(function (s) { return s.id === live.stopId; });
           if (found !== -1) { focusIdx = found; stateMode = 'live'; }
         } else if (info.runningTrips && info.runningTrips.length > 0) {
           info.runningTrips.forEach(function (rt) {
@@ -202,22 +226,35 @@
 
         const startIdx = Math.max(0, Math.min(stops.length - 4, focusIdx - 1));
         const slice = stops.slice(startIdx, startIdx + 4);
+        const liveAnchorOffset = (stateMode === 'live' && stops[focusIdx])
+          ? ENGINE.getStopEtaOffset(stops[focusIdx], miniDir)
+          : 0;
+        const nowMin = info.nowMin;
 
         document.getElementById('miniStepsNote').textContent =
-          stateMode === 'live' ? 'Live bus detected' :
-          (stateMode === 'possible'
-            ? (info.runningTrips.length === 1 ? '1 scheduled bus en route' : info.runningTrips.length + ' scheduled buses possible')
-            : 'Next bus ' + ENGINE.minutesToTime(depMin));
+          stateMode === 'live'
+            ? ('LIVE near ' + (live.stop || 'HR10') + (live.ageMin === 0 ? ' • Just now' : ' • ' + live.ageMin + 'm ago'))
+            : (stateMode === 'possible'
+              ? (info.runningTrips.length === 1 ? '1 scheduled bus en route' : info.runningTrips.length + ' scheduled buses possible')
+              : 'Next bus ' + ENGINE.minutesToTime(depMin));
 
         document.getElementById('miniStepsList').innerHTML = slice.map(function (stop, i) {
           const realIdx = startIdx + i;
-          const timeStr = ENGINE.minutesToTime(depMin + ENGINE.getStopEtaOffset(stop, miniDir));
+          const stopOff = ENGINE.getStopEtaOffset(stop, miniDir);
+          let timeStr = ENGINE.minutesToTime(depMin + stopOff);
+          if (stateMode === 'live') {
+            if (realIdx === focusIdx) {
+              timeStr = 'LIVE';
+            } else if (realIdx > focusIdx) {
+              timeStr = ENGINE.minutesToTime(nowMin + Math.max(1, stopOff - liveAnchorOffset));
+            }
+          }
           const dotCls = (stateMode === 'live' && realIdx === focusIdx)
             ? 'live-here'
             : ((stateMode === 'possible' && possibleMap[realIdx]) ? 'possible-here' : '');
 
           return '<div class="mini-step-row">' +
-            '<span class="mini-step-time">' + timeStr + '</span>' +
+            '<span class="mini-step-time"' + (timeStr === 'LIVE' ? ' style="color:#059669;"' : '') + '>' + timeStr + '</span>' +
             '<div class="mini-step-rail"><span class="mini-step-line"></span><span class="mini-step-dot ' + dotCls + '"></span></div>' +
             '<div class="mini-step-name"><span>' + UI.escapeHtml(stop.name) + '</span><span class="mini-step-km">' + UI.escapeHtml(ENGINE.getStopKm(stop, miniDir)) + ' km</span></div>' +
           '</div>';
@@ -271,9 +308,11 @@
             possibleList.forEach(function (item) {
               const pt = window.HR10_GEOGUARD.interpolateAlongPolyline(roadCoords, item.mapRatio);
               if (pt) {
-                // Pure soft glowing amber zone only — zero solid dot, zero bus icon!
+                const heading = item.directionId === 'sonipat_to_khanpur'
+                  ? pt.bearingDeg
+                  : (pt.bearingDeg + 180) % 360;
                 busMarkers.push(
-                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible'), anchor: 'center' })
+                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible', heading), anchor: 'center' })
                     .setLngLat([pt.lng, pt.lat])
                     .addTo(homeMap)
                 );
@@ -340,6 +379,7 @@
         b.addEventListener('click', function () {
           document.querySelectorAll('.mini-dir-btn').forEach(x => x.classList.remove('active'));
           b.classList.add('active');
+          userPickedMiniDir = true;
           miniDir = b.dataset.mdir;
           renderMiniSteps();
         });

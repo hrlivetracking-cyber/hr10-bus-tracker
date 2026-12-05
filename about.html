@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://*.workers.dev https://*.pages.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10B981" />
   <title>Policy & Sources - HR10 Transit</title>
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="stylesheet" href="./css/theme.css" />
@@ -18,7 +19,7 @@
     </header>
 
     <section class="card">
-      <span class="section-pill">HR10 Transit v1.0 Beta • Non-Affiliation Disclaimer</span>
+      <span class="section-pill">HR10 Transit v1.2 Beta • Non-Affiliation Disclaimer</span>
       <p style="font-size:13px; color:var(--text-secondary); line-height:1.6;">
         <strong>HR10 Transit</strong> is an independent, free, non-commercial, open-source community project built for daily commuters on the Sonipat to Khanpur Kalan (HR10) corridor. It is <strong>not affiliated with, endorsed by, or officially connected to Haryana Roadways (HARTRANS)</strong> or any government department.
       </p>
@@ -69,6 +70,7 @@
         <li><strong>No Personal Data:</strong> We never ask for phone numbers, names, emails, OTPs, SMS, Contacts, or Call Logs.</li>
         <li><strong>Consent-Only GPS:</strong> Location is accessed only when you explicitly toggle "Inside this bus?" or open Quick Bus Updates.</li>
         <li><strong>Road-Only Corridor:</strong> Live sharing automatically rejects off-route locations so home/village locations are never published.</li>
+        <li><strong>Background GPS Foreground Service:</strong> When you enable "Inside this bus?" in the Android app, a visible persistent notification runs while sharing so live updates continue with the screen locked. It automatically stops if you leave the HR10 main road, toggle it off, or reach the <strong>75-minute maximum safety cap</strong>.</li>
         <li><strong>Auto-Expiry:</strong> Anonymous live sessions expire after 10 minutes and community map pins clear after 35 minutes.</li>
       </ul>
     </section>

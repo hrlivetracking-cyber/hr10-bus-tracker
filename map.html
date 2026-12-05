@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://*.workers.dev https://*.pages.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10B981" />
   <title>Live Map - HR10 Transit</title>
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="stylesheet" href="./css/theme.css" />
@@ -281,9 +282,11 @@
                   '<div style="font-size:12px; color:#B45309; font-weight:700; margin-top:2px;">' + UI.escapeHtml(depStr) + ' • ' + UI.escapeHtml(dirName) + '</div>' +
                   '<div style="font-size:11.5px; color:#5F6C82; margin-top:2px;">' + UI.escapeHtml(item.trip.variant_label) + ' • Likely near ' + UI.escapeHtml(item.estStop.name) + '</div>' +
                   '<div style="font-size:11px; color:#94A3B8; margin-top:3px;">Schedule estimate (no live GPS)</div>';
-                // Pure soft glowing amber zone only — zero solid dot!
+                const heading = item.directionId === 'sonipat_to_khanpur'
+                  ? pt.bearingDeg
+                  : (pt.bearingDeg + 180) % 360;
                 busMarkers.push(
-                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible'), anchor: 'center' })
+                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible', heading), anchor: 'center' })
                     .setLngLat([pt.lng, pt.lat])
                     .setPopup(new window.maplibregl.Popup({ offset: 14 }).setHTML(popupHtml))
                     .addTo(map)
@@ -398,7 +401,8 @@
         style: UI.MAP_STYLES.positron,
         pitch: 15,
         fitPadding: { top: 82, bottom: 295, left: 30, right: 30 },
-        onRouteReady: function () { refreshLiveUI(); }
+        onRouteReady: function () { refreshLiveUI(); },
+        onStyleReady: function () { refreshLiveUI(); }
       }).then(function (m) {
         map = m;
         refreshLiveUI();

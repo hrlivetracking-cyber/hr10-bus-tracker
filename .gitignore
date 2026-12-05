@@ -10,3 +10,9 @@ backend/secrets/
 *.tmp
 .DS_Store
 node_modules/
+# Android Signing Keys & Build Artifacts
+*.jks
+*.keystore
+android/app/build/
+android/.gradle/
+android/local.properties
