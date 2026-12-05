@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10B981" />
   <title>HR10 Transit</title>
@@ -21,7 +21,7 @@
       <div class="brand">
         <div class="brand-mark" id="brandIcon"></div>
         <div>
-          <div class="brand-title" style="display:flex;align-items:center;gap:6px;">HR10 Transit <span class="beta-chip">BETA</span></div>
+          <div class="brand-title" style="display:flex;align-items:center;gap:6px;">HR10 Transit <span class="beta-chip">BETA <small>1.3</small></span></div>
           <div class="brand-sub">Sonipat to Khanpur Kalan - 40 Daily Buses</div>
         </div>
       </div>
@@ -47,7 +47,7 @@
             <span class="hero-time-sub" id="nextUpVia">All Days</span>
           </div>
           <div class="hero-time-right">
-            <strong id="nextUpTime">--:--</strong>
+            <strong id="nextUpTime"><span class="skeleton-time" aria-label="Loading"></span></strong>
             <span class="hero-time-chevron" id="nextUpChev"></span>
           </div>
         </a>
@@ -57,7 +57,7 @@
             <span class="hero-time-sub" id="nextDnVia">All Days</span>
           </div>
           <div class="hero-time-right">
-            <strong id="nextDnTime">--:--</strong>
+            <strong id="nextDnTime"><span class="skeleton-time" aria-label="Loading"></span></strong>
             <span class="hero-time-chevron" id="nextDnChev"></span>
           </div>
         </a>
@@ -429,6 +429,22 @@
       syncInsideToggle();
       LIVE.resumeBroadcastIfActive(config, broadcastCallbacks);
       UI.maybePromptNotificationsOnStart();
+      UI.checkForAppUpdate(config);
+      DATA.syncRemoteSchedule(config, function () {
+        renderNextTimings();
+        renderMiniSteps();
+      });
+      LIVE.runLocalBusAutoDetect(config, {
+        onBusDetected: function (matchInfo) {
+          UI.showBusNudgeCard(matchInfo, function () {
+            LIVE.startSmartBusBroadcast(config, broadcastCallbacks);
+          });
+        },
+        onAutoStart: function () {
+          LIVE.startSmartBusBroadcast(config, broadcastCallbacks);
+          UI.showToast('Daily Commuter: Auto-sharing live HR10 bus');
+        }
+      });
 
       UI.createVerifiedRoadMap('homeMap', config, {
         variantId: variantSelect.value,

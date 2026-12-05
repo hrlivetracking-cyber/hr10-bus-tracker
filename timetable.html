@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10B981" />
   <title>Schedule - HR10 Transit</title>
@@ -21,10 +21,17 @@
 
     <div class="navy-date-bar">
       <div>
-        <strong id="todayDate">--</strong>
+        <strong id="todayDate"><span class="skeleton-time" aria-label="Loading"></span></strong>
         <div style="font-size:11px; opacity:0.82; margin-top:2px;" id="busRangeLabel">First 07:20 AM - Last 06:30 PM</div>
       </div>
       <span class="teal-tag">HR10</span>
+    </div>
+
+    <div class="official-trust-card">
+      <div style="min-width:0;">
+        <span class="verified-badge">Last Verified: <span id="lastVerifiedDate">05 Dec 2026</span></span>
+      </div>
+      <a href="https://hartrans.gov.in/document-category/bus-time-table/" target="_blank" rel="noopener noreferrer" class="btn-official-verify">Verify on Official HARTRANS Portal</a>
     </div>
 
     <div class="segmented">
@@ -135,7 +142,20 @@
           document.querySelectorAll('[data-dir]').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           currentDir = btn.dataset.dir;
-          renderSchedule();
+          if (config.last_verified_date) {
+        document.getElementById('lastVerifiedDate').textContent = config.last_verified_date;
+      }
+      renderSchedule();
+      window.HR10_DATA.syncRemoteSchedule(config, function () {
+        if (config.last_verified_date) {
+          document.getElementById('lastVerifiedDate').textContent = config.last_verified_date;
+        }
+        if (config.timetable_fetched_date) {
+          document.getElementById('dataFetchedDate').textContent = config.timetable_fetched_date;
+        }
+        renderSchedule();
+        UI.showToast('Schedule synced with latest timings');
+      });
         });
       });
 

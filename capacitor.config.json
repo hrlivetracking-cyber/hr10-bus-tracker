@@ -9,6 +9,20 @@
     "LocalNotifications": {
       "smallIcon": "ic_launcher",
       "iconColor": "#1A73E8"
+    },
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "launchAutoHide": true,
+      "launchFadeOutDuration": 280,
+      "backgroundColor": "#F8FAFC",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#F6F8FB"
     }
   }
 }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10B981" />
   <title>Live Map - HR10 Transit</title>
@@ -173,11 +173,13 @@
       let isSwitching = false;
       let isRefreshing = false;
       let busMarkers = [];
+      let liveBusMarkerRef = null;
       let userMarker = null;
 
       function clearBusMarkers() {
         busMarkers.forEach(function (m) { try { m.remove(); } catch (e) {} });
         busMarkers = [];
+        liveBusMarkerRef = null;
       }
 
       function syncMapInsideCard() {
@@ -248,12 +250,16 @@
                 '<div style="font-size:12px; color:#059669; font-weight:600; margin-top:2px;">Near ' + UI.escapeHtml(live.stop || 'HR10 Road') + '</div>' +
                 '<a href="' + UI.escapeHtml(pinUrl) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:5px; margin-top:7px; font-size:12px; font-weight:700; color:#1A73E8; text-decoration:none;">' +
                   UI.ICONS.gmapPin + '<span>View in Google Maps</span></a>';
-              busMarkers.push(
-                new window.maplibregl.Marker({ element: UI.createBusOrbElement('live'), anchor: 'center' })
-                  .setLngLat([live.lng, live.lat])
-                  .setPopup(new window.maplibregl.Popup({ offset: 18 }).setHTML(popupHtml))
-                  .addTo(map)
-              );
+              const drPos = (map.hr10GetRoadCoords && ENGINE.estimateDeadReckonedPosition)
+                ? ENGINE.estimateDeadReckonedPosition(live, map.hr10GetRoadCoords(), Date.now())
+                : null;
+              const startLng = drPos ? drPos.lng : live.lng;
+              const startLat = drPos ? drPos.lat : live.lat;
+              liveBusMarkerRef = new window.maplibregl.Marker({ element: UI.createBusOrbElement('live'), anchor: 'center' })
+                .setLngLat([startLng, startLat])
+                .setPopup(new window.maplibregl.Popup({ offset: 18 }).setHTML(popupHtml))
+                .addTo(map);
+              busMarkers.push(liveBusMarkerRef);
             }
           }
         } else if (possibleList.length > 0) {
@@ -420,6 +426,27 @@
       });
 
       LIVE.startSmartPolling(refreshLiveUI);
+      LIVE.runLocalBusAutoDetect(config, {
+        onBusDetected: function (matchInfo) {
+          UI.showBusNudgeCard(matchInfo, function () {
+            LIVE.startSmartBusBroadcast(config, mapBroadcastCallbacks);
+          });
+        },
+        onAutoStart: function () {
+          LIVE.startSmartBusBroadcast(config, mapBroadcastCallbacks);
+          UI.showToast('Daily Commuter: Auto-sharing live HR10 bus');
+        }
+      });
+      // Dead Reckoning: smoothly advance live bus marker every 2s between 20s server polls
+      setInterval(function () {
+        if (document.visibilityState !== 'visible' || !liveBusMarkerRef || !map || !map.hr10GetRoadCoords) return;
+        const activeLive = LIVE.getAnyActiveLive();
+        if (!activeLive || !activeLive.speed_kmh || activeLive.speed_kmh < 4) return;
+        const dr = ENGINE.estimateDeadReckonedPosition(activeLive, map.hr10GetRoadCoords(), Date.now());
+        if (dr && Number.isFinite(dr.lng) && Number.isFinite(dr.lat)) {
+          liveBusMarkerRef.setLngLat([dr.lng, dr.lat]);
+        }
+      }, 2000);
       setInterval(function () { if (document.visibilityState === 'visible') { refreshLiveUI(); } }, 30000);
     })();
   </script>
