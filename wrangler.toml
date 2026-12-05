@@ -1,0 +1,3 @@
+name = "hr10-api"
+main = "worker/cloudflare-worker.js"
+compatibility_date = "2026-11-27"
