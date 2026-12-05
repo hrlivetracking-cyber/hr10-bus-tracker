@@ -7,6 +7,8 @@ window.HR10_UI = (function () {
     back: '<svg class="icon" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
     close: '<svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     chevronDown: '<svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
+    chevronRight: '<svg class="icon icon-xs" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
+    navArrow: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2.5L19.2 19.6L12 16.1L4.8 19.6L12 2.5Z"/></svg>',
     crosshair: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>',
     layers: '<svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>',
     refresh: '<svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
@@ -132,7 +134,7 @@ window.HR10_UI = (function () {
     return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(la.toFixed(5) + ',' + ln.toFixed(5));
   }
 
-  function createBusOrbElement(mode) {
+  function createBusOrbElement(mode, bearingDeg) {
     const el = document.createElement('div');
     if (mode === 'live') {
       el.className = 'bus-orb live';
@@ -140,9 +142,13 @@ window.HR10_UI = (function () {
       renderBrandAsset(el.querySelector('.bus-orb-core'), 'bus', 'asset-bus-img-xs');
       return el;
     }
-    // Pure soft glowing amber zone ONLY (inner animated spans keep MapLibre root transform intact!)
+    // Soft glowing amber zone with centered directional SVG arrow (root stays untransformed for MapLibre)
+    const angle = Number.isFinite(bearingDeg) ? Math.round(((bearingDeg % 360) + 360) % 360) : 0;
     el.className = 'bus-orb possible';
-    el.innerHTML = '<span class="bus-orb-zone-core"></span><span class="bus-orb-zone-wave"></span>';
+    el.innerHTML =
+      '<span class="bus-orb-zone-core"></span>' +
+      '<span class="bus-orb-zone-wave"></span>' +
+      '<span class="bus-orb-arrow" style="transform: rotate(' + angle + 'deg);">' + ICONS.navArrow + '</span>';
     return el;
   }
 
@@ -591,7 +597,7 @@ window.HR10_UI = (function () {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.innerHTML =
-      '<div class="perm-modal-icon">' + ICONS.pin + '</div>' +
+      '<div class="perm-modal-icon">' + ICONS.gmapPin + '</div>' +
       '<div class="perm-modal-title">Location Permission Required</div>' +
       '<div class="perm-modal-desc">Live bus sharing needs Location access to verify you are on the HR10 main road and share updates in the background.</div>' +
       '<div class="perm-modal-actions">' +
@@ -618,8 +624,89 @@ window.HR10_UI = (function () {
     });
   }
 
+
+  /* Global Android Hardware / Gesture Back Button Handler (@capacitor/app) */
+  let backListenerAttached = false;
+  let lastHomeBackPressTs = 0;
+
+  function initAndroidBackButton() {
+    if (backListenerAttached) return;
+    try {
+      const cap = window.Capacitor;
+      if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return;
+      const AppPlugin = cap.Plugins && cap.Plugins.App;
+      if (!AppPlugin || typeof AppPlugin.addListener !== 'function') return;
+
+      backListenerAttached = true;
+      AppPlugin.addListener('backButton', function (data) {
+        // Priority (a): Close any open modal, bottom sheet, or MapLibre popup first
+        const notifModal = document.getElementById('hr10NotifBackdrop');
+        if (notifModal && notifModal.classList.contains('open')) {
+          const skipBtn = document.getElementById('hr10NotifSkip');
+          if (skipBtn) skipBtn.click();
+          else notifModal.classList.remove('open');
+          return;
+        }
+
+        const locModal = document.getElementById('hr10LocSettingsBackdrop');
+        if (locModal && locModal.classList.contains('open')) {
+          const closeBtn = document.getElementById('hr10LocClose');
+          if (closeBtn) closeBtn.click();
+          else locModal.classList.remove('open');
+          return;
+        }
+
+        const bellSheet = document.getElementById('bellMiniSheet');
+        const bellBackdrop = document.getElementById('bellSheetBackdrop');
+        if (bellSheet && bellSheet.classList.contains('open')) {
+          bellSheet.classList.remove('open');
+          if (bellBackdrop) bellBackdrop.classList.remove('open');
+          return;
+        }
+
+        const openPopup = document.querySelector('.maplibregl-popup');
+        if (openPopup) {
+          const closePopupBtn = openPopup.querySelector('.maplibregl-popup-close-button');
+          if (closePopupBtn) closePopupBtn.click();
+          else openPopup.remove();
+          return;
+        }
+
+        // Priority (b): On sub-pages, navigate back or fallback to index.html
+        const path = (window.location.pathname || '').toLowerCase();
+        const isHome = path === '/' || path === '' || path.endsWith('/index.html') || path.endsWith('index.html');
+        if (!isHome) {
+          if (data && data.canGoBack && window.history.length > 1) {
+            window.history.back();
+          } else {
+            window.location.href = './index.html';
+          }
+          return;
+        }
+
+        // Priority (c): On index.html, double-press back within 2s to exit
+        const now = Date.now();
+        if (now - lastHomeBackPressTs < 2000) {
+          if (typeof AppPlugin.exitApp === 'function') {
+            AppPlugin.exitApp();
+          }
+        } else {
+          lastHomeBackPressTs = now;
+          showToast('Press back again to exit');
+        }
+      });
+    } catch (e) {}
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initAndroidBackButton);
+  } else {
+    initAndroidBackButton();
+  }
+
   return {
     ICONS,
+    initAndroidBackButton,
     maybePromptNotificationsOnStart,
     showLocationSettingsPrompt,
     MAP_STYLES,

@@ -57,6 +57,18 @@ window.HR10_GEOGUARD = (function () {
     return (config && config.verified_road_path) ? config.verified_road_path : [];
   }
 
+  function computeBearingDeg(lat1, lng1, lat2, lng2) {
+    const toRad = Math.PI / 180;
+    const toDeg = 180 / Math.PI;
+    const phi1 = lat1 * toRad;
+    const phi2 = lat2 * toRad;
+    const dLam = (lng2 - lng1) * toRad;
+    const y = Math.sin(dLam) * Math.cos(phi2);
+    const x = Math.cos(phi1) * Math.sin(phi2) -
+      Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLam);
+    return (Math.atan2(y, x) * toDeg + 360) % 360;
+  }
+
   function interpolateAlongPolyline(coords, ratio) {
     if (!coords || coords.length < 2) return null;
     const clamped = Math.max(0, Math.min(1, ratio));
@@ -69,13 +81,19 @@ window.HR10_GEOGUARD = (function () {
         const t = (targetM - acc) / segM;
         return {
           lng: coords[i - 1][0] + t * (coords[i][0] - coords[i - 1][0]),
-          lat: coords[i - 1][1] + t * (coords[i][1] - coords[i - 1][1])
+          lat: coords[i - 1][1] + t * (coords[i][1] - coords[i - 1][1]),
+          bearingDeg: computeBearingDeg(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0])
         };
       }
       acc += segM;
     }
+    const prev = coords[coords.length - 2];
     const last = coords[coords.length - 1];
-    return { lng: last[0], lat: last[1] };
+    return {
+      lng: last[0],
+      lat: last[1],
+      bearingDeg: computeBearingDeg(prev[1], prev[0], last[1], last[0])
+    };
   }
 
   function detectStartingTerminal(lat, lng, config) {
@@ -181,6 +199,7 @@ window.HR10_GEOGUARD = (function () {
 
   return {
     haversineMeters,
+    computeBearingDeg,
     computePolylineMeters,
     getVerifiedRoadCoords,
     interpolateAlongPolyline,
