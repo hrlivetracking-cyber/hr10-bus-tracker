@@ -1,3 +1,8 @@
+/* Smooth Native-Like Multi-Page View Transitions */
+@view-transition {
+  navigation: auto;
+}
+
 /* HR10 Transit v10 - Clean Google Material 3 Minimalist Theme */
 :root {
   --bg: #F6F8FB;
@@ -54,8 +59,11 @@ body {
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 
-button, a, select {
+button, a, select, .segmented, .hero-route-card, .inside-bus-inline, .wimt-glow-inside-card, .top-bar {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
   font-family: inherit;
 }
 
@@ -175,4 +183,66 @@ svg.icon-xs { width: 14px; height: 14px; }
 .toast-container.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+/* Pause CSS animations when app is backgrounded to save battery */
+body.app-hidden *,
+body.app-hidden *::before,
+body.app-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+/* Shimmer Skeleton Loaders (replaces --:-- placeholders) */
+.skeleton-time {
+  display: inline-block;
+  width: 66px;
+  height: 15px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22) 25%, rgba(255, 255, 255, 0.48) 50%, rgba(255, 255, 255, 0.22) 75%);
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.3s ease-in-out infinite;
+  vertical-align: middle;
+}
+.skeleton-time.dark {
+  background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+  background-size: 200% 100%;
+}
+@keyframes shimmerSlide {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Offline Mode Status Pill */
+.offline-mode-pill {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(-20px);
+  z-index: 3400;
+  background: #1E243B;
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+  white-space: nowrap;
+}
+.offline-mode-pill.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.offline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex-shrink: 0;
 }
