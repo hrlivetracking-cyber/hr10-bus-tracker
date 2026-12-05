@@ -17,7 +17,8 @@ window.HR10_UI = (function () {
     map: '<svg class="icon" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
     bell: '<svg class="icon" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
     bellXs: '<svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
-    radio: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/></svg>'
+    radio: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/></svg>',
+    download: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
   };
 
   let toastEl = null;
@@ -67,11 +68,11 @@ window.HR10_UI = (function () {
         const css = document.createElement('link');
         css.rel = 'stylesheet';
         css.setAttribute('data-ml-css', '1');
-        css.href = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css';
+        css.href = './vendor/maplibre/maplibre-gl.css';
         document.head.appendChild(css);
       }
       const sc = document.createElement('script');
-      sc.src = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+      sc.src = './vendor/maplibre/maplibre-gl.js';
       sc.async = true;
       sc.onload = function () { resolve(window.maplibregl || null); };
       sc.onerror = function () { resolve(null); };
@@ -640,6 +641,21 @@ window.HR10_UI = (function () {
       backListenerAttached = true;
       AppPlugin.addListener('backButton', function (data) {
         // Priority (a): Close any open modal, bottom sheet, or MapLibre popup first
+        const nudgeCard = document.getElementById('hr10NudgeCard');
+        if (nudgeCard && nudgeCard.classList.contains('open')) {
+          const skipNudge = document.getElementById('hr10NudgeDismiss');
+          if (skipNudge) skipNudge.click();
+          else nudgeCard.classList.remove('open');
+          return;
+        }
+
+        const updateModal = document.getElementById('hr10UpdateBackdrop');
+        if (updateModal && updateModal.classList.contains('open')) {
+          const laterBtn = document.getElementById('hr10UpdateLater');
+          if (laterBtn) laterBtn.click();
+          return;
+        }
+
         const notifModal = document.getElementById('hr10NotifBackdrop');
         if (notifModal && notifModal.classList.contains('open')) {
           const skipBtn = document.getElementById('hr10NotifSkip');
@@ -704,9 +720,303 @@ window.HR10_UI = (function () {
     initAndroidBackButton();
   }
 
+
+  /* App Version Check: Popup Modal + Local Notification -> GitHub Releases */
+  function parseSemverParts(verStr) {
+    const clean = String(verStr || '0.0.0').replace(/^v/i, '').split('-')[0];
+    const parts = clean.split('.').map(function (n) {
+      const v = parseInt(n, 10);
+      return Number.isFinite(v) ? v : 0;
+    });
+    while (parts.length < 3) parts.push(0);
+    return parts.slice(0, 3);
+  }
+
+  function isNewerVersion(currentVer, latestVer) {
+    const a = parseSemverParts(currentVer);
+    const b = parseSemverParts(latestVer);
+    for (let i = 0; i < 3; i++) {
+      if (b[i] > a[i]) return true;
+      if (b[i] < a[i]) return false;
+    }
+    return false;
+  }
+
+  function isSafeGithubUrl(url) {
+    try {
+      const parsed = new URL(String(url || ''));
+      return parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'github.com';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function sendUpdateNotification(latestVer) {
+    const NOTIF_SENT_KEY = 'hr10_update_notif_ver_v1';
+    try {
+      if (localStorage.getItem(NOTIF_SENT_KEY) === latestVer) return;
+    } catch (e) {}
+
+    if (!window.HR10_LIVE) return;
+    const status = await window.HR10_LIVE.getNotificationPermissionStatus();
+    if (status !== 'granted') return;
+
+    const title = 'HR10 Transit Update Available (v' + latestVer + ')';
+    const body = 'New APK update available. Download the latest version from GitHub.';
+
+    try {
+      if (window.HR10_LIVE.isNativeApk() && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) {
+        await window.Capacitor.Plugins.LocalNotifications.schedule({
+          notifications: [{
+            id: 1012,
+            title: title,
+            body: body,
+            schedule: { at: new Date(Date.now() + 800) }
+          }]
+        });
+        try { localStorage.setItem(NOTIF_SENT_KEY, latestVer); } catch (e) {}
+        return;
+      }
+      if (typeof window.Notification !== 'undefined' && window.Notification.permission === 'granted') {
+        new window.Notification(title, { body: body, icon: './assets/app-icon.png' });
+        try { localStorage.setItem(NOTIF_SENT_KEY, latestVer); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+
+  function showUpdateModal(currentVer, latestVer, downloadUrl, releaseNotes, forceUpdate) {
+    if (document.getElementById('hr10UpdateBackdrop')) return;
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hr10UpdateBackdrop';
+    backdrop.className = 'perm-modal-backdrop';
+
+    const card = document.createElement('div');
+    card.className = 'perm-modal-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-labelledby', 'hr10UpdateTitle');
+
+    const safeNotes = escapeHtml(releaseNotes || 'A new APK version is available with improvements and bug fixes.');
+    const laterBtnHtml = forceUpdate
+      ? ''
+      : '<button type="button" class="perm-btn-secondary" id="hr10UpdateLater">Later</button>';
+
+    card.innerHTML =
+      '<div class="perm-modal-icon">' + ICONS.download + '</div>' +
+      '<div class="perm-modal-title" id="hr10UpdateTitle">App Update Available (v' + escapeHtml(latestVer) + ')</div>' +
+      '<div class="perm-modal-desc">' +
+        'You are on <strong>v' + escapeHtml(currentVer) + '</strong>. ' + safeNotes +
+      '</div>' +
+      '<div class="perm-modal-actions">' +
+        laterBtnHtml +
+        '<a href="' + escapeHtml(downloadUrl) + '" target="_blank" rel="noopener noreferrer" class="perm-btn-primary" id="hr10UpdateDownload" style="text-align:center; text-decoration:none;">Download from GitHub</a>' +
+      '</div>';
+
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+    requestAnimationFrame(function () { backdrop.classList.add('open'); });
+
+    function closeModal() {
+      backdrop.classList.remove('open');
+      setTimeout(function () { backdrop.remove(); }, 220);
+    }
+
+    const laterBtn = document.getElementById('hr10UpdateLater');
+    if (laterBtn) {
+      laterBtn.addEventListener('click', function () {
+        try { sessionStorage.setItem('hr10_update_dismissed_ver', latestVer); } catch (e) {}
+        closeModal();
+      });
+    }
+    if (!forceUpdate) {
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop) {
+          try { sessionStorage.setItem('hr10_update_dismissed_ver', latestVer); } catch (e) {}
+          closeModal();
+        }
+      });
+    }
+  }
+
+  async function checkForAppUpdate(config) {
+    if (!config || !window.HR10_LIVE || typeof window.HR10_LIVE.fetchWithTimeout !== 'function') return;
+    const proxyUrl = (config.firebase && config.firebase.proxyURL)
+      ? config.firebase.proxyURL.replace(/\/+$/, '')
+      : '';
+    if (!proxyUrl) return;
+
+    const currentVer = String(config.app_version || '1.2.0').split('-')[0];
+
+    try {
+      const res = await window.HR10_LIVE.fetchWithTimeout(proxyUrl + '/api/version', { cache: 'no-store' }, 4500);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.latestVersion) return;
+
+      const latestVer = String(data.latestVersion).trim();
+      if (!isNewerVersion(currentVer, latestVer)) return;
+
+      const downloadUrl = isSafeGithubUrl(data.downloadUrl)
+        ? data.downloadUrl
+        : 'https://github.com/';
+
+      // Fire local notification once per new version (if permission granted)
+      sendUpdateNotification(latestVer);
+
+      // Show popup unless dismissed in this session (always show if forceUpdate is true)
+      let dismissedVer = '';
+      try { dismissedVer = sessionStorage.getItem('hr10_update_dismissed_ver') || ''; } catch (e) {}
+      if (!data.forceUpdate && dismissedVer === latestVer) return;
+
+      setTimeout(function () {
+        showUpdateModal(currentVer, latestVer, downloadUrl, data.releaseNotes, Boolean(data.forceUpdate));
+      }, 900);
+    } catch (e) {}
+  }
+
+
+  /* 1-Tap Bus Auto-Detect Nudge Slide-Up Card (Zero-Emoji) */
+  function showBusNudgeCard(matchInfo, onShareNow) {
+    if (document.getElementById('hr10NudgeCard')) return;
+    const stopTxt = (matchInfo && matchInfo.nearestStop) ? matchInfo.nearestStop : 'HR10 Road';
+    const card = document.createElement('section');
+    card.id = 'hr10NudgeCard';
+    card.className = 'nudge-slide-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Share live HR10 bus location');
+    card.innerHTML =
+      '<div class="nudge-head">' +
+        '<div class="nudge-icon">' + ICONS.radio + '</div>' +
+        '<div style="min-width:0; flex:1;">' +
+          '<div class="nudge-title">Looks like you are on an HR10 bus</div>' +
+          '<div class="nudge-sub">Near ' + escapeHtml(stopTxt) + ' • Share anonymously in 1 tap. Auto-stops when you get off.</div>' +
+        '</div>' +
+      '</div>' +
+      '<label class="nudge-optin-row">' +
+        '<input type="checkbox" id="hr10DailyAutoChk" />' +
+        '<span>Auto-share next time (Daily Commuter)</span>' +
+      '</label>' +
+      '<div class="perm-modal-actions">' +
+        '<button type="button" class="perm-btn-secondary" id="hr10NudgeDismiss">Not now</button>' +
+        '<button type="button" class="perm-btn-primary" id="hr10NudgeShare">Share Live</button>' +
+      '</div>';
+
+    document.body.appendChild(card);
+    requestAnimationFrame(function () { card.classList.add('open'); });
+
+    function closeNudge() {
+      card.classList.remove('open');
+      setTimeout(function () { card.remove(); }, 240);
+    }
+
+    document.getElementById('hr10NudgeDismiss').addEventListener('click', function () {
+      try { sessionStorage.setItem('hr10_nudge_dismissed_ts_v1', String(Date.now())); } catch (e) {}
+      closeNudge();
+    });
+
+    document.getElementById('hr10NudgeShare').addEventListener('click', function () {
+      const chk = document.getElementById('hr10DailyAutoChk');
+      if (chk && chk.checked && window.HR10_LIVE && window.HR10_LIVE.setDailyCommuterAutoEnabled) {
+        window.HR10_LIVE.setDailyCommuterAutoEnabled(true);
+      }
+      closeNudge();
+      if (typeof onShareNow === 'function') onShareNow(matchInfo);
+    });
+  }
+
+
+  /* Native Haptics with Silent Web Fallback */
+  function haptic(type) {
+    try {
+      const cap = window.Capacitor;
+      if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return;
+      const Haptics = cap.Plugins && cap.Plugins.Haptics;
+      if (!Haptics) return;
+      if (type === 'success' || type === 'warning' || type === 'error') {
+        if (typeof Haptics.notification === 'function') {
+          Haptics.notification({ type: type.toUpperCase() });
+        }
+        return;
+      }
+      const style = type === 'medium' ? 'MEDIUM' : (type === 'heavy' ? 'HEAVY' : 'LIGHT');
+      if (typeof Haptics.impact === 'function') {
+        Haptics.impact({ style: style });
+      }
+    } catch (e) {}
+  }
+
+  /* Native Status Bar & Smooth Splash Screen Fade-Out */
+  function initNativeShell() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return;
+      const StatusBar = cap.Plugins && cap.Plugins.StatusBar;
+      if (StatusBar) {
+        if (typeof StatusBar.setStyle === 'function') StatusBar.setStyle({ style: 'LIGHT' });
+        if (typeof StatusBar.setBackgroundColor === 'function') StatusBar.setBackgroundColor({ color: '#F6F8FB' });
+      }
+      const SplashScreen = cap.Plugins && cap.Plugins.SplashScreen;
+      if (SplashScreen && typeof SplashScreen.hide === 'function') {
+        setTimeout(function () {
+          try { SplashScreen.hide({ fadeOutDuration: 280 }); } catch (e) {}
+        }, 120);
+      }
+    } catch (e) {}
+  }
+
+  /* Offline Mode Pill Monitor */
+  let offlinePillEl = null;
+  function updateOfflineBanner() {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!offlinePillEl && isOffline) {
+      offlinePillEl = document.createElement('div');
+      offlinePillEl.className = 'offline-mode-pill';
+      offlinePillEl.innerHTML = '<span class="offline-dot"></span><span>Offline Mode - Showing saved schedule</span>';
+      document.body.appendChild(offlinePillEl);
+    }
+    if (offlinePillEl) {
+      offlinePillEl.classList.toggle('show', isOffline);
+    }
+  }
+
+  function initLifecycleAndHaptics() {
+    initNativeShell();
+    updateOfflineBanner();
+    window.addEventListener('online', function () {
+      updateOfflineBanner();
+      showToast('Back online - Syncing live data');
+    });
+    window.addEventListener('offline', updateOfflineBanner);
+
+    // Pause CSS animations when app goes to background
+    document.addEventListener('visibilitychange', function () {
+      document.body.classList.toggle('app-hidden', document.visibilityState === 'hidden');
+    });
+
+    // Lightweight delegated haptic feedback on interactive controls
+    document.addEventListener('click', function (e) {
+      const target = e.target && e.target.closest
+        ? e.target.closest('button, .toggle-switch, .seg-btn, .mini-dir-btn, .hero-time-row, .icon-btn, .tool-fab, .map-bell-btn')
+        : null;
+      if (!target) return;
+      if (target.classList.contains('toggle-switch')) haptic('medium');
+      else haptic('light');
+    }, { passive: true });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initLifecycleAndHaptics);
+  } else {
+    initLifecycleAndHaptics();
+  }
+
   return {
     ICONS,
+    haptic,
     initAndroidBackButton,
+    checkForAppUpdate,
+    showBusNudgeCard,
     maybePromptNotificationsOnStart,
     showLocationSettingsPrompt,
     MAP_STYLES,

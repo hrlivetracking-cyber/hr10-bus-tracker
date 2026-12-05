@@ -173,7 +173,79 @@ window.HR10_ENGINE = (function () {
     return 'slate';
   }
 
+  // 1. Exponential Moving Average (EMA) Speed Smoothing: v_smooth = 0.3*v_curr + 0.7*v_prev
+  function smoothSpeedEMA(currSpeedKmh, prevSpeedKmh, alpha) {
+    const a = Number.isFinite(alpha) ? alpha : 0.3;
+    const curr = Number.isFinite(currSpeedKmh) ? Math.max(0, Math.min(100, currSpeedKmh)) : 0;
+    if (!Number.isFinite(prevSpeedKmh) || prevSpeedKmh <= 0) return Number(curr.toFixed(1));
+    return Number((a * curr + (1 - a) * prevSpeedKmh).toFixed(1));
+  }
+
+  // 2. Delay Decay Formula: D(t) = D0 * exp(-t / tau)
+  function computeDecayedDelayMin(initialDelayMin, elapsedSinceGpsMin, tauMin) {
+    if (!Number.isFinite(initialDelayMin) || Math.abs(initialDelayMin) < 0.2) return 0;
+    const t = Math.max(0, Number(elapsedSinceGpsMin) || 0);
+    const tau = (Number.isFinite(tauMin) && tauMin > 0) ? tauMin : 15;
+    return Number((initialDelayMin * Math.exp(-t / tau)).toFixed(1));
+  }
+
+  // 3. Dead Reckoning: Smoothly advance live bus along HR10 polyline between 15-20s server polls
+  function estimateDeadReckonedPosition(liveItem, roadCoords, nowMs) {
+    if (!liveItem || !roadCoords || roadCoords.length < 2 || !window.HR10_GEOGUARD) return null;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const dtSec = Math.max(0, Math.min(22, (now - (liveItem.ts || now)) / 1000));
+    const totalKm = 34.0;
+    const baseKm = Number.isFinite(liveItem.km) ? liveItem.km : 0;
+    const speedKmh = Number.isFinite(liveItem.speed_kmh) ? Math.max(0, Math.min(75, liveItem.speed_kmh)) : 0;
+    const deltaKm = (speedKmh * dtSec) / 3600;
+    const isUp = liveItem.directionId === 'sonipat_to_khanpur';
+    const nextKm = isUp
+      ? Math.min(totalKm, baseKm + deltaKm)
+      : Math.max(0, baseKm - deltaKm);
+    const ratio = Math.max(0, Math.min(1, nextKm / totalKm));
+    const pt = window.HR10_GEOGUARD.interpolateAlongPolyline(roadCoords, ratio);
+    if (!pt) return { lat: liveItem.lat, lng: liveItem.lng, bearingDeg: 0, km: baseKm };
+    return {
+      lat: pt.lat,
+      lng: pt.lng,
+      bearingDeg: isUp ? pt.bearingDeg : (pt.bearingDeg + 180) % 360,
+      km: Number(nextKm.toFixed(2))
+    };
+  }
+
+  // 4. Weighted Confidence Score (0-100): Distinguish HR10 bus from bikes/cars
+  function computeBusConfidenceScore(ctx) {
+    const c = ctx || {};
+    let score = 0;
+    // Schedule Time-Window match (max 25)
+    if (c.inScheduleWindow) score += 25;
+    else if (c.nearScheduleWindow) score += 12;
+
+    // Acceleration & Speed Physics (max 20): buses cruise 15-65 km/h with moderate accel
+    const spd = Number(c.speedKmh) || 0;
+    const accel = Math.abs(Number(c.accelMs2) || 0);
+    if (spd >= 15 && spd <= 65 && accel <= 2.2) score += 20;
+    else if (spd >= 10 && spd <= 75) score += 10;
+
+    // Origin Stand Check (max 20)
+    if (c.startedNearStand) score += 20;
+
+    // Stop Dwell Pattern (max 20): brief stops at known HR10 village stops
+    const dwells = Number(c.stopDwellCount) || 0;
+    if (dwells >= 2) score += 20;
+    else if (dwells === 1) score += 10;
+
+    // Multi-User Clustering / Corroboration (max 15)
+    if (c.hasNearbyCorroboration) score += 15;
+
+    return Math.max(0, Math.min(100, Math.round(score)));
+  }
+
   return {
+    smoothSpeedEMA,
+    computeDecayedDelayMin,
+    estimateDeadReckonedPosition,
+    computeBusConfidenceScore,
     timeToMinutes,
     minutesToTime,
     getOrderedStops,

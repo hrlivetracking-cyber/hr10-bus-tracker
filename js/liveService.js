@@ -15,6 +15,8 @@ window.HR10_LIVE = (function () {
   const BROADCAST_KEY = 'hr10_in_bus_state_beta1';
   const NATIVE_WATCHER_KEY = 'hr10_native_watcher_id_beta1';
   const LAST_WRITE_KEY = 'hr10_last_write_ts_beta1';
+  const DAILY_AUTO_KEY = 'hr10_daily_commuter_auto_v1';
+  const NUDGE_DISMISSED_KEY = 'hr10_nudge_dismissed_ts_v1';
 
   const EXPIRE_MS = 10 * 60 * 1000;          // Server bus dot expires after 10 min of silence
   const BROADCAST_MAX_MS = 75 * 60 * 1000;   // Full 62-min Sonipat-Khanpur trip + buffer
@@ -37,6 +39,8 @@ window.HR10_LIVE = (function () {
   let webWatchId = null;
   let nativeWatcherId = null;
   let firstRoadSample = null;
+  let emaSpeedKmh = 0;
+  let localAutoDetectRunning = false;
 
   /* ---------- Native Capacitor Plugin Helpers ---------- */
   function isNativeApk() {
@@ -294,7 +298,8 @@ window.HR10_LIVE = (function () {
     const proxy = getProxyUrl();
     if (proxy) {
       try {
-        const res = await fetchWithTimeout(proxy + '/api/state', { cache: 'no-store' });
+        const appVer = (window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.app_version) || '1.2.0';
+        const res = await fetchWithTimeout(proxy + '/api/state?v=' + encodeURIComponent(appVer), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         const cleanLive = sanitizeIncomingLive(data && data.live);
@@ -536,6 +541,7 @@ window.HR10_LIVE = (function () {
     }
     clearNativeWatcherSilently();
     firstRoadSample = null;
+    emaSpeedKmh = 0;
     writeCache(BROADCAST_KEY, { active: false, detectedDir: null, status: 'idle' });
   }
 
@@ -589,11 +595,16 @@ window.HR10_LIVE = (function () {
 
     const stopName = geo.nearestStop ? geo.nearestStop.name : 'HR10 Main Road';
     const stopId = geo.nearestStop ? geo.nearestStop.id : '';
+    const smoothedSpeed = (window.HR10_ENGINE && typeof window.HR10_ENGINE.smoothSpeedEMA === 'function')
+      ? window.HR10_ENGINE.smoothSpeedEMA(speedKmh, emaSpeedKmh, 0.3)
+      : speedKmh;
+    emaSpeedKmh = smoothedSpeed;
+
     const res = await publishLive(detectedDir, {
       lat: geo.snappedLat,
       lng: geo.snappedLng,
       km: geo.progressKm,
-      speed_kmh: speedKmh,
+      speed_kmh: smoothedSpeed,
       stopId: stopId,
       stopName: stopName,
       message: 'Live bus near ' + stopName
@@ -735,8 +746,96 @@ window.HR10_LIVE = (function () {
     }
   });
 
+
+  /* ---------- Daily Commuter Auto-Mode & Local-Only Bus Auto-Detection ---------- */
+  function isDailyCommuterAutoEnabled() {
+    try { return localStorage.getItem(DAILY_AUTO_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function setDailyCommuterAutoEnabled(enabled) {
+    try { localStorage.setItem(DAILY_AUTO_KEY, enabled ? '1' : '0'); } catch (e) {}
+  }
+
+  async function runLocalBusAutoDetect(config, callbacks) {
+    const cb = callbacks || {};
+    if (localAutoDetectRunning || !config || !window.HR10_GEOGUARD || !window.HR10_ENGINE) return;
+    if (getBroadcastState().active) return;
+
+    // Respect recent nudge dismissal (30 min cooldown)
+    try {
+      const lastDismiss = Number(sessionStorage.getItem(NUDGE_DISMISSED_KEY) || 0);
+      if (lastDismiss && Date.now() - lastDismiss < 30 * 60 * 1000) return;
+    } catch (e) {}
+
+    // Trust-first: ONLY run if location permission is ALREADY granted (never prompt on startup)
+    const perm = await checkLocationPermissionStatus();
+    if (perm !== 'granted') return;
+
+    localAutoDetectRunning = true;
+    try {
+      const p1 = await getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 5000, maximumAge: 2000, requestPermission: false });
+      if (!p1 || !p1.coords) return;
+      const g1 = window.HR10_GEOGUARD.analyzePointOnRoute(p1.coords.latitude, p1.coords.longitude, config);
+      if (!g1.onMainRoad) return;
+
+      // Wait ~6 seconds locally to verify movement speed > 15 km/h (zero server upload)
+      await new Promise(function (r) { setTimeout(r, 6000); });
+      if (getBroadcastState().active) return;
+
+      const p2 = await getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 5000, maximumAge: 1000, requestPermission: false });
+      if (!p2 || !p2.coords) return;
+      const g2 = window.HR10_GEOGUARD.analyzePointOnRoute(p2.coords.latitude, p2.coords.longitude, config);
+      if (!g2.onMainRoad) return;
+
+      const distM = window.HR10_GEOGUARD.haversineMeters(
+        p1.coords.latitude, p1.coords.longitude,
+        p2.coords.latitude, p2.coords.longitude
+      );
+      const dtSec = Math.max(1, ((p2.timestamp || Date.now()) - (p1.timestamp || (Date.now() - 6000))) / 1000);
+      const calcSpeedKmh = (distM / dtSec) * 3.6;
+      const reportedSpeedKmh = (p2.coords.speed && p2.coords.speed > 0) ? p2.coords.speed * 3.6 : 0;
+      const speedKmh = Math.max(calcSpeedKmh, reportedSpeedKmh);
+
+      if (speedKmh < 15) return;
+
+      const detectedDir = window.HR10_GEOGUARD.detectDirection(g1, g2) || 'sonipat_to_khanpur';
+      const activeInfo = window.HR10_ENGINE.getActiveAndNextTrip(config, detectedDir, 'all');
+      const inScheduleWindow = Boolean(activeInfo.runningTrips && activeInfo.runningTrips.length > 0);
+      if (!inScheduleWindow) return;
+
+      const confidence = window.HR10_ENGINE.computeBusConfidenceScore({
+        inScheduleWindow: inScheduleWindow,
+        speedKmh: speedKmh,
+        accelMs2: 0.8,
+        startedNearStand: Boolean(g1.terminal || g2.terminal),
+        stopDwellCount: 0,
+        hasNearbyCorroboration: Boolean(getActiveLive(detectedDir))
+      });
+
+      const matchInfo = {
+        directionId: detectedDir,
+        nearestStop: g2.nearestStop ? g2.nearestStop.name : 'HR10 Main Road',
+        speedKmh: Math.round(speedKmh),
+        confidence: confidence
+      };
+
+      if (isDailyCommuterAutoEnabled()) {
+        if (typeof cb.onAutoStart === 'function') cb.onAutoStart(matchInfo);
+      } else if (typeof cb.onBusDetected === 'function') {
+        cb.onBusDetected(matchInfo);
+      }
+    } catch (e) {
+      // Silent local check failure
+    } finally {
+      localAutoDetectRunning = false;
+    }
+  }
+
   return {
     isNativeApk,
+    isDailyCommuterAutoEnabled,
+    setDailyCommuterAutoEnabled,
+    runLocalBusAutoDetect,
     getNotificationPermissionStatus,
     requestNotificationPermission,
     checkLocationPermissionStatus,

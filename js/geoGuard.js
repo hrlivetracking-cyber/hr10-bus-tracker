@@ -134,6 +134,42 @@ window.HR10_GEOGUARD = (function () {
     return matched;
   }
 
+  // Explicit Vector Projection (Map Snapping) onto nearest HR10 road polyline segment
+  function snapToRoadPolyline(lat, lng, config) {
+    const coords = getVerifiedRoadCoords(config);
+    if (!coords || coords.length < 2) return null;
+    let minDistM = Infinity;
+    let bestProgressM = 0;
+    let snapped = { lat: lat, lng: lng };
+    let bestBearing = 0;
+    let cumM = 0;
+
+    for (let i = 0; i < coords.length - 1; i++) {
+      const res = projectToSegment(lat, lng, coords[i], coords[i + 1]);
+      if (res.distM < minDistM) {
+        minDistM = res.distM;
+        bestProgressM = cumM + res.alongM;
+        snapped = { lat: res.lat, lng: res.lng };
+        bestBearing = computeBearingDeg(coords[i][1], coords[i][0], coords[i + 1][1], coords[i + 1][0]);
+      }
+      cumM += res.segLenM;
+    }
+
+    const totalKm = (config && config.route_stats && config.route_stats.approx_distance_km) || 34;
+    const maxRoadM = (config && config.route_stats && config.route_stats.main_road_corridor_m) || 120;
+    const ratio = cumM > 0 ? Math.max(0, Math.min(1, bestProgressM / cumM)) : 0;
+
+    return {
+      lat: Number(snapped.lat.toFixed(5)),
+      lng: Number(snapped.lng.toFixed(5)),
+      distM: Math.round(minDistM),
+      progressKm: Number((ratio * totalKm).toFixed(2)),
+      ratio: ratio,
+      bearingDeg: Math.round(bestBearing),
+      onMainRoad: minDistM <= maxRoadM
+    };
+  }
+
   function analyzePointOnRoute(lat, lng, config) {
     const coords = getVerifiedRoadCoords(config);
     let minDistM = Infinity;
@@ -203,6 +239,7 @@ window.HR10_GEOGUARD = (function () {
     computePolylineMeters,
     getVerifiedRoadCoords,
     interpolateAlongPolyline,
+    snapToRoadPolyline,
     analyzePointOnRoute,
     detectDirection
   };
