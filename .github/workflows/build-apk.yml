@@ -24,14 +24,19 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Prepare Web Bundle (www/)
-        run: |
-          mkdir -p www
-          cp -r index.html map.html timetable.html stops.html share.html about.html manifest.json assets css data js www/
-
-      - name: Install Capacitor & Native Plugins
+      - name: Install Capacitor, MapLibre & Native Plugins
         run: |
           npm install --legacy-peer-deps
+
+      - name: Prepare Offline Web Bundle (www/)
+        run: |
+          mkdir -p www/vendor/maplibre
+          cp -r index.html map.html timetable.html stops.html share.html about.html manifest.json assets css data js www/
+          cp node_modules/maplibre-gl/dist/maplibre-gl.js www/vendor/maplibre/maplibre-gl.js
+          cp node_modules/maplibre-gl/dist/maplibre-gl.css www/vendor/maplibre/maplibre-gl.css
+
+      - name: Sync Capacitor Android Project
+        run: |
           npx cap add android
           npx cap sync android
 
@@ -97,5 +102,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HR10-Transit-Beta-v1.2-APK
+          name: HR10-Transit-Beta-v1.3-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
