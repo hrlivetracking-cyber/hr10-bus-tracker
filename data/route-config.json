@@ -2,7 +2,7 @@
   "schema_version": "3.0",
   "route_id": "HR10_sonipat_khanpur",
   "route_name": "Sonipat - Khanpur Kalan (HR10)",
-  "status": "beta_v1.2_native_bg_gps_notifications",
+  "status": "beta_v1.3_native_60fps_offline_ready",
   "disclaimer": "Unofficial Community App. Not affiliated with Haryana Roadways.",
   "firebase": {
     "proxyURL": "https://hr10-api.hrlivetracking.workers.dev",
@@ -1772,5 +1772,5 @@
     }
   },
   "timetable_fetched_date": "28 Nov 2026",
-  "app_version": "1.2.0-beta"
+  "app_version": "1.3.0-beta"
 }
