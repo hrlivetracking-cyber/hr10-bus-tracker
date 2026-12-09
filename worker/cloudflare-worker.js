@@ -1,10 +1,11 @@
 /**
- * HR10 Transit - Cloudflare Worker Security Proxy & 15s Edge Cache (v1.0.2-beta)
+ * HR10 Transit - Cloudflare Worker Security Proxy, Multi-Bus Live & 15s Edge Cache (v1.4.0-beta)
  *
  * Required Cloudflare Worker Variables & Secrets (Settings -> Variables and Secrets):
  *   FIREBASE_DB_URL      = https://<your-project>-default-rtdb.firebaseio.com
  *   FIREBASE_AUTH_SECRET = (Database Secret from Firebase Project Settings)
  *   ALLOWED_ORIGIN       = *
+ *   SCHEDULE_JSON_URL    = https://raw.githubusercontent.com/hrlivetracking-cyber/hr10-bus-tracker/main/data/schedule.json
  */
 
 const ALLOWED_DIRS = new Set(["sonipat_to_khanpur", "khanpur_to_sonipat"]);
@@ -13,26 +14,33 @@ const ALLOWED_MSGS = new Set([
   "Bus abhi khadi hai",
   "Bus late hai",
   "Bus ruki hui hai",
-  "Bus chal padi"
+  "Bus chal padi",
+  "Seat available",
+  "Bus full / Standing",
+  "Bus cancelled"
 ]);
 
 const STATE_CACHE_SECONDS = 15;
 const LIVE_COOLDOWN_MS = 12000;
 const ALERT_COOLDOWN_MS = 15000;
+const LIVE_EXPIRE_MS = 10 * 60 * 1000;
+const ALERT_PRUNE_MS = 3 * 60 * 60 * 1000;
+const DEFAULT_APK_URL = "https://github.com/hrlivetracking-cyber/hr10-bus-tracker/releases/latest";
 
-const ipCooldowns = new Map();
+const rateCooldowns = new Map();
 
-function checkRateLimit(ip, bucket, cooldownMs) {
-  const key = `${bucket}:${ip || "unknown"}`;
+function checkRateLimit(ip, sid, bucket, cooldownMs) {
+  // Combine IP + session ID so multiple commuters sharing a mobile CGNAT IP do not block each other
+  const key = `${bucket}:${ip || "unknown"}:${sid || "anon"}`;
   const now = Date.now();
-  const last = ipCooldowns.get(key) || 0;
+  const last = rateCooldowns.get(key) || 0;
   if (now - last < cooldownMs) {
     return { allowed: false, retryAfterSec: Math.ceil((cooldownMs - (now - last)) / 1000) };
   }
-  ipCooldowns.set(key, now);
-  if (ipCooldowns.size > 2000) {
-    for (const [k, ts] of ipCooldowns.entries()) {
-      if (now - ts > 60000) ipCooldowns.delete(k);
+  rateCooldowns.set(key, now);
+  if (rateCooldowns.size > 2500) {
+    for (const [k, ts] of rateCooldowns.entries()) {
+      if (now - ts > 60000) rateCooldowns.delete(k);
     }
   }
   return { allowed: true };
@@ -103,6 +111,65 @@ async function safeJson(res) {
   }
 }
 
+// Normalize multi-bus live structure ({ [dir]: { [sid]: payload } }) while keeping legacy flat records readable
+function filterAndCollectExpiredLive(rawLive, now) {
+  const active = { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} };
+  const expiredPaths = [];
+
+  if (!rawLive || typeof rawLive !== "object") {
+    return { active, expiredPaths };
+  }
+
+  for (const dir of ALLOWED_DIRS) {
+    const bucket = rawLive[dir];
+    if (!bucket || typeof bucket !== "object") continue;
+
+    // Legacy single-bus object directly under /live/hr10/{dir}
+    if (typeof bucket.ts === "number" && typeof bucket.lat === "number") {
+      if (now - bucket.ts <= LIVE_EXPIRE_MS && now - bucket.ts >= -15000) {
+        const sid = cleanId(bucket.sid || "legacy_01", 20) || "legacy_01";
+        active[dir][sid] = bucket;
+      }
+      continue;
+    }
+
+    // Multi-bus map: /live/hr10/{dir}/{sid}
+    for (const [sidKey, entry] of Object.entries(bucket)) {
+      if (!entry || typeof entry !== "object" || typeof entry.ts !== "number") {
+        expiredPaths.push(`/live/hr10/${dir}/${sidKey}.json`);
+        continue;
+      }
+      if (now - entry.ts > LIVE_EXPIRE_MS || now - entry.ts < -15000) {
+        expiredPaths.push(`/live/hr10/${dir}/${sidKey}.json`);
+      } else {
+        active[dir][sidKey] = entry;
+      }
+    }
+  }
+
+  return { active, expiredPaths };
+}
+
+async function pruneExpiredFirebaseNodes(dbBase, authSecret, expiredPaths, rawAlerts, now) {
+  const deletes = expiredPaths.slice(0, 10);
+
+  // Also prune expired alerts (>3h old) from the fetched batch so Firebase never bloats
+  if (rawAlerts && typeof rawAlerts === "object") {
+    for (const [alertKey, alertVal] of Object.entries(rawAlerts)) {
+      if (!alertVal || typeof alertVal.ts !== "number" || now - alertVal.ts > ALERT_PRUNE_MS) {
+        deletes.push(`/alerts/hr10/${alertKey}.json`);
+      }
+    }
+  }
+
+  if (!deletes.length) return;
+  await Promise.allSettled(
+    deletes.slice(0, 12).map(path =>
+      fetch(buildFirebaseUrl(dbBase, path, authSecret), { method: "DELETE" })
+    )
+  );
+}
+
 export default {
   async fetch(request, env, ctx) {
     const headers = corsHeaders(request, env);
@@ -116,12 +183,10 @@ export default {
     const clientIp = request.headers.get("CF-Connecting-IP") || "anon";
 
     if (request.method === "GET" && url.pathname === "/api/version") {
-      const latestVersion = String(env.LATEST_APP_VERSION || "1.3.0").trim();
-      const downloadUrl = String(
-        env.APK_DOWNLOAD_URL || "https://github.com/YOUR_GITHUB_USERNAME/hr10-bus-tracker/releases/latest"
-      ).trim();
+      const latestVersion = String(env.LATEST_APP_VERSION || "1.4.0").trim();
+      const downloadUrl = String(env.APK_DOWNLOAD_URL || DEFAULT_APK_URL).trim();
       const releaseNotes = String(
-        env.UPDATE_NOTES || "New HR10 Transit APK update is available on GitHub with improvements and fixes."
+        env.UPDATE_NOTES || "HR10 Transit v1.4 Beta: Multi-bus live tracking, My Stop arrival alerts, Hindi/English mode, crowd tags, and GPS reliability fixes."
       ).trim();
       const forceUpdate = String(env.FORCE_UPDATE || "false").toLowerCase() === "true";
 
@@ -193,9 +258,10 @@ export default {
       return new Response(JSON.stringify({
         ok: true,
         service: "hr10-transit-worker",
-        version: "1.0.2-beta",
+        version: "1.4.0-beta",
         configured: Boolean(dbBase),
         hasSecret: Boolean(authSecret),
+        hasScheduleUrl: Boolean(String(env.SCHEDULE_JSON_URL || "").trim()),
         ts: Date.now()
       }), { status: 200, headers });
     }
@@ -214,11 +280,10 @@ export default {
       try {
         const parsed = JSON.parse(bodyStr);
         if (!parsed.alerts || typeof parsed.alerts !== "object") parsed.alerts = {};
-        const shortUrl = String(
-          env.APK_DOWNLOAD_URL || "github.com/YOUR_GITHUB_USERNAME/hr10-bus-tracker/releases"
-        ).replace(/^https?:\/\//i, "").slice(0, 72);
-        const latestVer = String(env.LATEST_APP_VERSION || "1.3.0").trim();
-        // Fresh timestamp on every poll so old APK bell stays glowing & pinned at top repeatedly
+        const shortUrl = String(env.APK_DOWNLOAD_URL || DEFAULT_APK_URL)
+          .replace(/^https?:\/\//i, "")
+          .slice(0, 72);
+        const latestVer = String(env.LATEST_APP_VERSION || "1.4.0").trim();
         parsed.alerts.a_update_notice = {
           dir: "sonipat_to_khanpur",
           stop: "App Update v" + latestVer,
@@ -252,7 +317,7 @@ export default {
       try {
         const [liveRes, alertRes] = await Promise.all([
           fetch(buildFirebaseUrl(dbBase, "/live/hr10.json", authSecret)),
-          fetch(buildFirebaseUrl(dbBase, "/alerts/hr10.json", authSecret, "orderBy=%22%24key%22&limitToLast=8"))
+          fetch(buildFirebaseUrl(dbBase, "/alerts/hr10.json", authSecret, "orderBy=%22%24key%22&limitToLast=12"))
         ]);
 
         if (!liveRes.ok || !alertRes.ok) {
@@ -263,8 +328,18 @@ export default {
           }), { status: 502, headers });
         }
 
-        const [live, alerts] = await Promise.all([safeJson(liveRes), safeJson(alertRes)]);
-        const bodyStr = JSON.stringify({ live, alerts, cachedAt: Date.now() });
+        const [rawLive, rawAlerts] = await Promise.all([safeJson(liveRes), safeJson(alertRes)]);
+        const now = Date.now();
+        const { active: cleanLive, expiredPaths } = filterAndCollectExpiredLive(rawLive, now);
+
+        const freshAlerts = {};
+        for (const [k, v] of Object.entries(rawAlerts)) {
+          if (v && typeof v.ts === "number" && now - v.ts <= ALERT_PRUNE_MS && now - v.ts >= -15000) {
+            freshAlerts[k] = v;
+          }
+        }
+
+        const bodyStr = JSON.stringify({ live: cleanLive, alerts: freshAlerts, cachedAt: now });
 
         const response = new Response(bodyStr, {
           status: 200,
@@ -277,6 +352,7 @@ export default {
         try {
           if (ctx && typeof ctx.waitUntil === "function") {
             ctx.waitUntil(caches.default.put(stateCacheKey, response.clone()));
+            ctx.waitUntil(pruneExpiredFirebaseNodes(dbBase, authSecret, expiredPaths, rawAlerts, now));
           }
         } catch {}
 
@@ -296,19 +372,24 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/api/live") {
-      const limit = checkRateLimit(clientIp, "live", LIVE_COOLDOWN_MS);
-      if (!limit.allowed) {
-        return new Response(JSON.stringify({
-          error: "Rate limited",
-          retryAfterSec: limit.retryAfterSec
-        }), { status: 429, headers });
-      }
-
       let body;
       try {
         body = await request.json();
       } catch {
         return new Response(JSON.stringify({ error: "Invalid JSON" }), { status: 400, headers });
+      }
+
+      const sid = cleanId(body.sid, 20);
+      if (!/^t_[a-z0-9]{6,16}$/.test(sid)) {
+        return new Response(JSON.stringify({ error: "Invalid session id" }), { status: 400, headers });
+      }
+
+      const limit = checkRateLimit(clientIp, sid, "live", LIVE_COOLDOWN_MS);
+      if (!limit.allowed) {
+        return new Response(JSON.stringify({
+          error: "Rate limited",
+          retryAfterSec: limit.retryAfterSec
+        }), { status: 429, headers });
       }
 
       const dir = body.dir || body.directionId;
@@ -320,11 +401,6 @@ export default {
       const lng = Number(body.lng);
       if (!isValidCoord(lat, lng)) {
         return new Response(JSON.stringify({ error: "Outside HR10 corridor" }), { status: 403, headers });
-      }
-
-      const sid = cleanId(body.sid, 20);
-      if (!/^t_[a-z0-9]{6,16}$/.test(sid)) {
-        return new Response(JSON.stringify({ error: "Invalid session id" }), { status: 400, headers });
       }
 
       const payload = {
@@ -341,7 +417,8 @@ export default {
       };
 
       try {
-        const putRes = await fetch(buildFirebaseUrl(dbBase, `/live/hr10/${dir}.json`, authSecret), {
+        // Store per-session under /live/hr10/{dir}/{sid} so multiple buses in the same direction never overwrite each other
+        const putRes = await fetch(buildFirebaseUrl(dbBase, `/live/hr10/${dir}/${sid}.json`, authSecret), {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
@@ -363,19 +440,20 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/api/alert") {
-      const limit = checkRateLimit(clientIp, "alert", ALERT_COOLDOWN_MS);
-      if (!limit.allowed) {
-        return new Response(JSON.stringify({
-          error: "Rate limited",
-          retryAfterSec: limit.retryAfterSec
-        }), { status: 429, headers });
-      }
-
       let body;
       try {
         body = await request.json();
       } catch {
         return new Response(JSON.stringify({ error: "Invalid JSON" }), { status: 400, headers });
+      }
+
+      const sid = cleanId(body.sid || "", 20);
+      const limit = checkRateLimit(clientIp, sid || "alert", "alert", ALERT_COOLDOWN_MS);
+      if (!limit.allowed) {
+        return new Response(JSON.stringify({
+          error: "Rate limited",
+          retryAfterSec: limit.retryAfterSec
+        }), { status: 429, headers });
       }
 
       if (!ALLOWED_DIRS.has(body.dir) || !ALLOWED_MSGS.has(body.msg)) {
