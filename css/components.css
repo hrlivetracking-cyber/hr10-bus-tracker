@@ -1336,3 +1336,184 @@
   flex-shrink: 0;
 }
 .btn-official-verify:active { transform: scale(0.96); }
+
+/* v1.4 Language Toggle, My Stop Card, Settings Rows & Crowd Quick-Tags */
+.lang-toggle-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-xs);
+}
+.lang-toggle-btn:active { transform: scale(0.95); }
+
+.my-stop-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 11px 13px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.my-stop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.my-stop-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--navy);
+}
+.my-stop-select {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--google-blue);
+  background: var(--google-blue-soft);
+  border: 1px solid rgba(26, 115, 232, 0.2);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  max-width: 195px;
+  cursor: pointer;
+}
+.my-stop-etas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.my-stop-eta-pill {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 7px 10px;
+  text-decoration: none;
+  color: var(--navy);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.my-stop-eta-dir {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.my-stop-eta-time {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy);
+}
+.my-stop-eta-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--live-green-dark);
+}
+
+.trip-timeline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--google-blue-soft);
+  color: var(--google-blue);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+}
+.settings-row:last-child { border-bottom: none; padding-bottom: 2px; }
+.settings-label { font-size: 13px; font-weight: 700; color: var(--navy); }
+.settings-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; line-height: 1.4; }
+
+.crowd-tags-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.crowd-tag-btn {
+  padding: 8px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--navy);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+.crowd-tag-btn:active { transform: scale(0.96); }
+
+.fav-stop-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #B45309;
+  background: #FEF3C7;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+/* Compact All-Routes Legend Bar on Full Map */
+.map-routes-legend {
+  position: fixed;
+  top: calc(60px + env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  max-width: 440px;
+  margin: 0 auto;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+.map-routes-legend::-webkit-scrollbar { display: none; }
+.route-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--navy);
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+  flex-shrink: 0;
+}
+.legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
