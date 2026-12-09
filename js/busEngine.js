@@ -71,16 +71,51 @@ window.HR10_ENGINE = (function () {
     };
   }
 
+  function getNextBusForStop(config, stopId, directionId, variantFilter) {
+    if (!config || !stopId) return null;
+    const stop = (config.stops || []).find(function (s) { return s.id === stopId; });
+    if (!stop) return null;
+
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const offset = getStopEtaOffset(stop, directionId);
+    const trips = getTripsByDirection(config, directionId, variantFilter || 'all');
+    if (!trips.length) return null;
+
+    for (let i = 0; i < trips.length; i++) {
+      const etaMin = timeToMinutes(trips[i].departure_time) + offset;
+      if (etaMin >= nowMin) {
+        return {
+          stop: stop,
+          trip: trips[i],
+          etaMin: etaMin,
+          etaStr: minutesToTime(etaMin),
+          inMin: etaMin - nowMin,
+          isTomorrow: false
+        };
+      }
+    }
+
+    const firstEta = timeToMinutes(trips[0].departure_time) + offset;
+    return {
+      stop: stop,
+      trip: trips[0],
+      etaMin: firstEta,
+      etaStr: minutesToTime(firstEta),
+      inMin: (1440 - nowMin) + firstEta,
+      isTomorrow: true
+    };
+  }
+
   const PURKHAS_CORRIDOR_VARIANTS = {
     via_sekhpura: true,
     via_purkhas_direct: true,
     via_bajana_purkhas: true
   };
 
-  // Returns ALL currently active scheduled (possible) buses traveling along the HR10 Purkhas main corridor
   function getPossibilityBuses(config, variantFilter, opts) {
     const vFilter = variantFilter || 'all';
-    const corridorOnly = !opts || opts.mainCorridorOnly !== false;
+    const corridorOnly = Boolean(opts && opts.mainCorridorOnly === true);
     const dirs = ['sonipat_to_khanpur', 'khanpur_to_sonipat'];
     const results = [];
 
@@ -115,7 +150,6 @@ window.HR10_ENGINE = (function () {
       });
     });
 
-    // Sort newest departures first
     return results.sort(function (a, b) {
       return a.elapsedMin - b.elapsedMin;
     });
@@ -173,7 +207,6 @@ window.HR10_ENGINE = (function () {
     return 'slate';
   }
 
-  // 1. Exponential Moving Average (EMA) Speed Smoothing: v_smooth = 0.3*v_curr + 0.7*v_prev
   function smoothSpeedEMA(currSpeedKmh, prevSpeedKmh, alpha) {
     const a = Number.isFinite(alpha) ? alpha : 0.3;
     const curr = Number.isFinite(currSpeedKmh) ? Math.max(0, Math.min(100, currSpeedKmh)) : 0;
@@ -181,7 +214,6 @@ window.HR10_ENGINE = (function () {
     return Number((a * curr + (1 - a) * prevSpeedKmh).toFixed(1));
   }
 
-  // 2. Delay Decay Formula: D(t) = D0 * exp(-t / tau)
   function computeDecayedDelayMin(initialDelayMin, elapsedSinceGpsMin, tauMin) {
     if (!Number.isFinite(initialDelayMin) || Math.abs(initialDelayMin) < 0.2) return 0;
     const t = Math.max(0, Number(elapsedSinceGpsMin) || 0);
@@ -189,12 +221,11 @@ window.HR10_ENGINE = (function () {
     return Number((initialDelayMin * Math.exp(-t / tau)).toFixed(1));
   }
 
-  // 3. Dead Reckoning: Smoothly advance live bus along HR10 polyline between 15-20s server polls
-  function estimateDeadReckonedPosition(liveItem, roadCoords, nowMs) {
+  function estimateDeadReckonedPosition(liveItem, roadCoords, nowMs, config) {
     if (!liveItem || !roadCoords || roadCoords.length < 2 || !window.HR10_GEOGUARD) return null;
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const dtSec = Math.max(0, Math.min(22, (now - (liveItem.ts || now)) / 1000));
-    const totalKm = 34.0;
+    const totalKm = (config && config.route_stats && Number(config.route_stats.approx_distance_km)) || 34.0;
     const baseKm = Number.isFinite(liveItem.km) ? liveItem.km : 0;
     const speedKmh = Number.isFinite(liveItem.speed_kmh) ? Math.max(0, Math.min(75, liveItem.speed_kmh)) : 0;
     const deltaKm = (speedKmh * dtSec) / 3600;
@@ -213,29 +244,23 @@ window.HR10_ENGINE = (function () {
     };
   }
 
-  // 4. Weighted Confidence Score (0-100): Distinguish HR10 bus from bikes/cars
   function computeBusConfidenceScore(ctx) {
     const c = ctx || {};
     let score = 0;
-    // Schedule Time-Window match (max 25)
     if (c.inScheduleWindow) score += 25;
     else if (c.nearScheduleWindow) score += 12;
 
-    // Acceleration & Speed Physics (max 20): buses cruise 15-65 km/h with moderate accel
     const spd = Number(c.speedKmh) || 0;
     const accel = Math.abs(Number(c.accelMs2) || 0);
     if (spd >= 15 && spd <= 65 && accel <= 2.2) score += 20;
     else if (spd >= 10 && spd <= 75) score += 10;
 
-    // Origin Stand Check (max 20)
     if (c.startedNearStand) score += 20;
 
-    // Stop Dwell Pattern (max 20): brief stops at known HR10 village stops
     const dwells = Number(c.stopDwellCount) || 0;
     if (dwells >= 2) score += 20;
     else if (dwells === 1) score += 10;
 
-    // Multi-User Clustering / Corroboration (max 15)
     if (c.hasNearbyCorroboration) score += 15;
 
     return Math.max(0, Math.min(100, Math.round(score)));
@@ -251,6 +276,7 @@ window.HR10_ENGINE = (function () {
     getOrderedStops,
     getTripsByDirection,
     getActiveAndNextTrip,
+    getNextBusForStop,
     getPossibilityBuses,
     getPossibilityBus,
     matchBusAtStopNow,

@@ -2,7 +2,17 @@ window.HR10_DATA = (function () {
   const VARIANT_KEY = 'hr10_selected_variant_v11';
   const REMOTE_SCHED_KEY = 'hr10_remote_schedule_v1';
   const REMOTE_SYNC_TS_KEY = 'hr10_remote_schedule_sync_ts_v1';
+  const LANG_KEY = 'hr10_lang_v1';
+  const FAV_STOP_KEY = 'hr10_favorite_stop_v1';
+  const ARRIVAL_ALERT_KEY = 'hr10_arrival_alert_enabled_v1';
   const SYNC_COOLDOWN_MS = 10 * 60 * 1000;
+
+  const ALLOWED_VARIANTS = {
+    all: true,
+    via_sekhpura: true,
+    via_purkhas_direct: true,
+    via_bajana_purkhas: true
+  };
 
   function applyCachedSchedule(cfg) {
     if (!cfg) return cfg;
@@ -69,20 +79,72 @@ window.HR10_DATA = (function () {
   }
 
   function getSelectedVariant() {
-    const val = localStorage.getItem(VARIANT_KEY);
-    if (val === 'all' || val === 'via_sekhpura' || val === 'via_purkhas_direct') return val;
+    try {
+      const val = localStorage.getItem(VARIANT_KEY);
+      if (val && ALLOWED_VARIANTS[val]) return val;
+    } catch (e) {}
     return 'all';
   }
 
   function setSelectedVariant(variantId) {
-    if (variantId !== 'all' && variantId !== 'via_sekhpura' && variantId !== 'via_purkhas_direct') return;
+    if (!ALLOWED_VARIANTS[variantId]) return;
     try { localStorage.setItem(VARIANT_KEY, variantId); } catch (e) {}
+  }
+
+  function getLanguage() {
+    try {
+      const val = localStorage.getItem(LANG_KEY);
+      return val === 'hi' ? 'hi' : 'en';
+    } catch (e) {
+      return 'en';
+    }
+  }
+
+  function setLanguage(lang) {
+    const clean = lang === 'hi' ? 'hi' : 'en';
+    try { localStorage.setItem(LANG_KEY, clean); } catch (e) {}
+    return clean;
+  }
+
+  function getFavoriteStop() {
+    try {
+      return localStorage.getItem(FAV_STOP_KEY) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function setFavoriteStop(stopId) {
+    const clean = String(stopId || '').replace(/[^a-z0-9_]/g, '').slice(0, 30);
+    try {
+      if (!clean) localStorage.removeItem(FAV_STOP_KEY);
+      else localStorage.setItem(FAV_STOP_KEY, clean);
+    } catch (e) {}
+    return clean;
+  }
+
+  function isArrivalAlertEnabled() {
+    try {
+      return localStorage.getItem(ARRIVAL_ALERT_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setArrivalAlertEnabled(enabled) {
+    try { localStorage.setItem(ARRIVAL_ALERT_KEY, enabled ? '1' : '0'); } catch (e) {}
   }
 
   return {
     getConfigSync,
     syncRemoteSchedule,
     getSelectedVariant,
-    setSelectedVariant
+    setSelectedVariant,
+    getLanguage,
+    setLanguage,
+    getFavoriteStop,
+    setFavoriteStop,
+    isArrivalAlertEnabled,
+    setArrivalAlertEnabled
   };
 })();

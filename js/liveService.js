@@ -1,29 +1,30 @@
 /**
- * HR10 Transit - Dual-Mode Live Service (Cloudflare Worker Proxy + Native Capacitor Background GPS)
- * v1.2.0-beta:
- * - Zero location requests on startup (trust-first progressive permissions).
- * - Notification permission helper for startup & foreground service readiness.
- * - Native @capacitor/geolocation for on-demand Map & Quick-Update checks.
- * - Native @capacitor-community/background-geolocation for persistent background GPS sharing with notification.
- * - Graceful web browser fallback when opened outside the APK.
+ * HR10 Transit - Dual-Mode Live Service (Multi-Bus Clustering + GPS Jitter Buffer + Native Background GPS)
+ * v1.4.0-beta
  */
 window.HR10_LIVE = (function () {
   const DEFAULT_PROXY_URL = 'https://hr10-api.hrlivetracking.workers.dev';
   const DEFAULT_DB_URL = '';
-  const CACHE_LIVE_KEY = 'hr10_fb_live_cache_beta1';
+  const CACHE_LIVE_KEY = 'hr10_fb_live_cache_v14';
   const CACHE_ALERTS_KEY = 'hr10_fb_alerts_cache_beta1';
   const BROADCAST_KEY = 'hr10_in_bus_state_beta1';
   const NATIVE_WATCHER_KEY = 'hr10_native_watcher_id_beta1';
   const LAST_WRITE_KEY = 'hr10_last_write_ts_beta1';
   const DAILY_AUTO_KEY = 'hr10_daily_commuter_auto_v1';
   const NUDGE_DISMISSED_KEY = 'hr10_nudge_dismissed_ts_v1';
+  const ARRIVAL_NOTIF_PREFIX = 'hr10_arrival_notif_ts_';
 
-  const EXPIRE_MS = 10 * 60 * 1000;          // Server bus dot expires after 10 min of silence
-  const BROADCAST_MAX_MS = 75 * 60 * 1000;   // Full 62-min Sonipat-Khanpur trip + buffer
+  const EXPIRE_MS = 10 * 60 * 1000;
+  const BROADCAST_MAX_MS = 75 * 60 * 1000;
   const ALERT_MAP_TTL_MS = 35 * 60 * 1000;
   const POLL_MS = 20000;
   const WRITE_THROTTLE_MS = 20000;
   const FETCH_TIMEOUT_MS = 5000;
+  const MAX_CONSECUTIVE_OFF_ROAD = 3;
+  const MAX_ACCEPTABLE_ACCURACY_M = 120;
+  const BROADCAST_CORRIDOR_TOLERANCE_M = 180;
+  const CLUSTER_RADIUS_M = 220;
+  const AUTO_DETECT_MIN_CONFIDENCE = 55;
 
   const ALLOWED_DIRS = { sonipat_to_khanpur: true, khanpur_to_sonipat: true };
   const ALLOWED_ALERT_MSGS = {
@@ -31,7 +32,10 @@ window.HR10_LIVE = (function () {
     'Bus abhi khadi hai': true,
     'Bus late hai': true,
     'Bus ruki hui hai': true,
-    'Bus chal padi': true
+    'Bus chal padi': true,
+    'Seat available': true,
+    'Bus full / Standing': true,
+    'Bus cancelled': true
   };
 
   let pollTimer = null;
@@ -40,6 +44,7 @@ window.HR10_LIVE = (function () {
   let nativeWatcherId = null;
   let firstRoadSample = null;
   let emaSpeedKmh = 0;
+  let offRoadStrikeCount = 0;
   let localAutoDetectRunning = false;
 
   /* ---------- Native Capacitor Plugin Helpers ---------- */
@@ -140,7 +145,6 @@ window.HR10_LIVE = (function () {
     return false;
   }
 
-  // Unified one-time GPS fetch: uses native Capacitor Geolocation on APK, navigator.geolocation on web
   async function getCurrentPositionSafe(options) {
     const opts = Object.assign({ enableHighAccuracy: true, timeout: 8000, maximumAge: 4000, requestPermission: true }, options || {});
     const geo = getCapPlugin('Geolocation');
@@ -243,26 +247,40 @@ window.HR10_LIVE = (function () {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
 
+  function cleanSingleLiveEntry(item, fallbackSid) {
+    if (!item || typeof item !== 'object') return null;
+    if (typeof item.ts !== 'number' || !Number.isFinite(item.ts)) return null;
+    if (!isValidCoord(item.lat, item.lng)) return null;
+    return {
+      sid: sanitizeId(item.sid || fallbackSid || '', 20),
+      stop: sanitizeText(item.stop || 'HR10 Road', 45),
+      stopId: sanitizeId(item.stopId, 30),
+      msg: sanitizeText(item.msg || 'Live passenger on HR10', 80),
+      lat: Number(item.lat),
+      lng: Number(item.lng),
+      km: Number.isFinite(item.km) ? Math.max(0, Math.min(45, Number(item.km))) : 0,
+      speed_kmh: Number.isFinite(item.speed_kmh) ? Math.max(0, Math.min(100, Math.round(item.speed_kmh))) : 0,
+      ts: item.ts,
+      flags: Number.isFinite(item.flags) ? Math.max(0, Math.min(50, Math.round(item.flags))) : 0
+    };
+  }
+
+  // Handles both multi-bus ({ [dir]: { [sid]: payload } }) and legacy single-bus ({ [dir]: payload })
   function sanitizeIncomingLive(raw) {
-    if (!raw || typeof raw !== 'object') return {};
-    const out = {};
+    const out = { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} };
+    if (!raw || typeof raw !== 'object') return out;
     ['sonipat_to_khanpur', 'khanpur_to_sonipat'].forEach(function (dir) {
-      const item = raw[dir];
-      if (!item || typeof item !== 'object') return;
-      if (typeof item.ts !== 'number' || !Number.isFinite(item.ts)) return;
-      if (!isValidCoord(item.lat, item.lng)) return;
-      out[dir] = {
-        sid: sanitizeId(item.sid, 20),
-        stop: sanitizeText(item.stop || 'HR10 Road', 45),
-        stopId: sanitizeId(item.stopId, 30),
-        msg: sanitizeText(item.msg || 'Live passenger on HR10', 80),
-        lat: Number(item.lat),
-        lng: Number(item.lng),
-        km: Number.isFinite(item.km) ? Math.max(0, Math.min(45, Number(item.km))) : 0,
-        speed_kmh: Number.isFinite(item.speed_kmh) ? Math.max(0, Math.min(100, Math.round(item.speed_kmh))) : 0,
-        ts: item.ts,
-        flags: Number.isFinite(item.flags) ? Math.max(0, Math.min(50, Math.round(item.flags))) : 0
-      };
+      const bucket = raw[dir];
+      if (!bucket || typeof bucket !== 'object') return;
+      if (typeof bucket.ts === 'number' && typeof bucket.lat === 'number') {
+        const cleaned = cleanSingleLiveEntry(bucket, 'legacy_01');
+        if (cleaned) out[dir][cleaned.sid || 'legacy_01'] = cleaned;
+        return;
+      }
+      Object.keys(bucket).forEach(function (sidKey) {
+        const cleaned = cleanSingleLiveEntry(bucket[sidKey], sidKey);
+        if (cleaned) out[dir][cleaned.sid || sidKey] = cleaned;
+      });
     });
     return out;
   }
@@ -293,12 +311,140 @@ window.HR10_LIVE = (function () {
       .sort(function (a, b) { return b.ts - a.ts; });
   }
 
+  /* ---------- Multi-Bus Clustering & Favorite Stop Arrival Alert ---------- */
+  function clusterDirectionLives(items, directionId) {
+    const now = Date.now();
+    const fresh = items
+      .filter(function (item) {
+        if (!item || !item.ts) return false;
+        const ageMs = now - item.ts;
+        return ageMs <= EXPIRE_MS && ageMs >= -15000;
+      })
+      .sort(function (a, b) { return b.ts - a.ts; });
+
+    const clusters = [];
+    fresh.forEach(function (item) {
+      let merged = false;
+      for (let i = 0; i < clusters.length; i++) {
+        const c = clusters[i];
+        const distM = (window.HR10_GEOGUARD && window.HR10_GEOGUARD.haversineMeters)
+          ? window.HR10_GEOGUARD.haversineMeters(c.lat, c.lng, item.lat, item.lng)
+          : Math.abs((c.km || 0) - (item.km || 0)) * 1000;
+        if (distM <= CLUSTER_RADIUS_M) {
+          c.sharersCount += 1;
+          if (item.ts > c.ts) {
+            c.ts = item.ts;
+            c.lat = item.lat;
+            c.lng = item.lng;
+            c.km = item.km;
+            c.stop = item.stop;
+            c.stopId = item.stopId;
+            c.speed_kmh = item.speed_kmh;
+          }
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) {
+        clusters.push(Object.assign(
+          { directionId: directionId, sharersCount: 1 },
+          item,
+          { ageMin: Math.max(0, Math.floor((now - item.ts) / 60000)) }
+        ));
+      }
+    });
+
+    clusters.forEach(function (c) {
+      c.ageMin = Math.max(0, Math.floor((now - c.ts) / 60000));
+    });
+    return clusters;
+  }
+
+  function getActiveLives(directionId) {
+    if (!isValidDir(directionId)) return [];
+    const all = readCache(CACHE_LIVE_KEY, { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} });
+    const bucket = all && all[directionId];
+    if (!bucket || typeof bucket !== 'object') return [];
+    const list = (typeof bucket.ts === 'number') ? [bucket] : Object.values(bucket);
+    return clusterDirectionLives(list, directionId);
+  }
+
+  function getAllActiveLives() {
+    const up = getActiveLives('sonipat_to_khanpur');
+    const dn = getActiveLives('khanpur_to_sonipat');
+    return up.concat(dn).sort(function (a, b) { return b.ts - a.ts; });
+  }
+
+  function getActiveLive(directionId) {
+    const list = getActiveLives(directionId);
+    return list.length ? list[0] : null;
+  }
+
+  function getAnyActiveLive() {
+    const all = getAllActiveLives();
+    return all.length ? all[0] : null;
+  }
+
+  async function checkFavoriteStopArrivalAlert() {
+    if (!window.HR10_DATA || !window.HR10_ENGINE) return;
+    if (!window.HR10_DATA.isArrivalAlertEnabled()) return;
+    const favStopId = window.HR10_DATA.getFavoriteStop();
+    if (!favStopId) return;
+    const config = window.HR10_DATA.getConfigSync();
+    if (!config) return;
+
+    const status = await getNotificationPermissionStatus();
+    if (status !== 'granted') return;
+
+    ['sonipat_to_khanpur', 'khanpur_to_sonipat'].forEach(function (dirId) {
+      const lives = getActiveLives(dirId);
+      if (!lives.length) return;
+      const stops = window.HR10_ENGINE.getOrderedStops(config, dirId, 'all');
+      const favIdx = stops.findIndex(function (s) { return s.id === favStopId; });
+      if (favIdx <= 0) return;
+
+      const approaching = lives.find(function (bus) {
+        const busIdx = stops.findIndex(function (s) { return s.id === bus.stopId; });
+        return busIdx >= 0 && busIdx < favIdx && (favIdx - busIdx) <= 2;
+      });
+      if (!approaching) return;
+
+      const throttleKey = ARRIVAL_NOTIF_PREFIX + dirId + '_' + favStopId;
+      try {
+        const lastTs = Number(localStorage.getItem(throttleKey) || 0);
+        if (Date.now() - lastTs < 20 * 60 * 1000) return;
+        localStorage.setItem(throttleKey, String(Date.now()));
+      } catch (e) {}
+
+      const favStop = stops[favIdx];
+      const title = 'HR10 Bus Approaching ' + favStop.name;
+      const body = 'Live bus near ' + (approaching.stop || 'previous stop') + ' (' +
+        (dirId === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat') + ').';
+
+      try {
+        const ln = getCapPlugin('LocalNotifications');
+        if (isNativeApk() && ln && typeof ln.schedule === 'function') {
+          ln.schedule({
+            notifications: [{
+              id: dirId === 'sonipat_to_khanpur' ? 2041 : 2042,
+              title: title,
+              body: body,
+              schedule: { at: new Date(Date.now() + 500) }
+            }]
+          });
+        } else if (typeof window.Notification !== 'undefined' && window.Notification.permission === 'granted') {
+          new window.Notification(title, { body: body, icon: './assets/app-icon.png' });
+        }
+      } catch (e) {}
+    });
+  }
+
   /* ---------- Network Sync (Cloudflare Worker) ---------- */
   async function syncAllState() {
     const proxy = getProxyUrl();
     if (proxy) {
       try {
-        const appVer = (window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.app_version) || '1.2.0';
+        const appVer = (window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.app_version) || '1.4.0-beta';
         const res = await fetchWithTimeout(proxy + '/api/state?v=' + encodeURIComponent(appVer), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
@@ -306,12 +452,14 @@ window.HR10_LIVE = (function () {
         const cleanAlerts = sanitizeIncomingAlerts(data && data.alerts);
         writeCache(CACHE_LIVE_KEY, cleanLive);
         writeCache(CACHE_ALERTS_KEY, cleanAlerts);
+        checkFavoriteStopArrivalAlert();
         return { live: cleanLive, alerts: cleanAlerts };
       } catch (e) {
-        return { live: readCache(CACHE_LIVE_KEY, {}), alerts: getCachedRecentAlerts() };
+        return { live: readCache(CACHE_LIVE_KEY, { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} }), alerts: getCachedRecentAlerts() };
       }
     }
     const [live, alerts] = await Promise.all([fetchLiveFromFirebase(), fetchAlertsFromFirebase()]);
+    checkFavoriteStopArrivalAlert();
     return { live: live, alerts: alerts };
   }
 
@@ -321,7 +469,7 @@ window.HR10_LIVE = (function () {
       const state = await syncAllState();
       return state.live;
     }
-    if (!getDbUrl()) return readCache(CACHE_LIVE_KEY, {});
+    if (!getDbUrl()) return readCache(CACHE_LIVE_KEY, { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} });
     try {
       const res = await fetchWithTimeout(getDbUrl() + '/live/hr10.json', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -330,25 +478,8 @@ window.HR10_LIVE = (function () {
       writeCache(CACHE_LIVE_KEY, clean);
       return clean;
     } catch (e) {
-      return readCache(CACHE_LIVE_KEY, {});
+      return readCache(CACHE_LIVE_KEY, { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} });
     }
-  }
-
-  function getActiveLive(directionId) {
-    if (!isValidDir(directionId)) return null;
-    const all = readCache(CACHE_LIVE_KEY, {});
-    const item = all[directionId];
-    if (!item || !item.ts) return null;
-    const ageMs = Date.now() - item.ts;
-    if (ageMs > EXPIRE_MS || ageMs < -15000) return null;
-    return Object.assign({ directionId: directionId }, item, { ageMin: Math.max(0, Math.floor(ageMs / 60000)) });
-  }
-
-  function getAnyActiveLive() {
-    const up = getActiveLive('sonipat_to_khanpur');
-    const dn = getActiveLive('khanpur_to_sonipat');
-    if (up && dn) return up.ts >= dn.ts ? up : dn;
-    return up || dn || null;
   }
 
   async function publishLive(directionId, payload, force) {
@@ -361,8 +492,9 @@ window.HR10_LIVE = (function () {
       return { throttled: true };
     }
 
+    const sid = getSessionId();
     const compact = {
-      sid: getSessionId(),
+      sid: sid,
       stop: sanitizeText(payload.stopName || 'HR10 Road', 45),
       stopId: sanitizeId(payload.stopId || '', 30),
       msg: sanitizeText(payload.message || 'Live passenger on HR10', 80),
@@ -374,8 +506,11 @@ window.HR10_LIVE = (function () {
       flags: 0
     };
 
-    const cache = readCache(CACHE_LIVE_KEY, {});
-    cache[directionId] = compact;
+    const cache = readCache(CACHE_LIVE_KEY, { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} });
+    if (!cache[directionId] || typeof cache[directionId] !== 'object' || typeof cache[directionId].ts === 'number') {
+      cache[directionId] = {};
+    }
+    cache[directionId][sid] = compact;
     writeCache(CACHE_LIVE_KEY, cache);
     try { localStorage.setItem(LAST_WRITE_KEY, String(now)); } catch (e) {}
 
@@ -391,7 +526,7 @@ window.HR10_LIVE = (function () {
         return { ok: true, remote: true, data: compact };
       }
       if (!getDbUrl()) return { ok: true, remote: false, data: compact };
-      const res = await fetchWithTimeout(getDbUrl() + '/live/hr10/' + directionId + '.json', {
+      const res = await fetchWithTimeout(getDbUrl() + '/live/hr10/' + directionId + '/' + sid + '.json', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(compact)
@@ -410,6 +545,7 @@ window.HR10_LIVE = (function () {
 
     const now = Date.now();
     const alertObj = {
+      sid: getSessionId(),
       dir: payload.directionId,
       stop: sanitizeText(payload.stopName || 'HR10 Road', 45),
       stopId: sanitizeId(payload.stopId || '', 30),
@@ -422,7 +558,7 @@ window.HR10_LIVE = (function () {
 
     const localList = readCache(CACHE_ALERTS_KEY, []);
     localList.unshift(alertObj);
-    writeCache(CACHE_ALERTS_KEY, localList.slice(0, 10));
+    writeCache(CACHE_ALERTS_KEY, localList.slice(0, 12));
 
     try {
       const proxy = getProxyUrl();
@@ -456,7 +592,7 @@ window.HR10_LIVE = (function () {
     }
     if (!getDbUrl()) return getCachedRecentAlerts();
     try {
-      const res = await fetchWithTimeout(getDbUrl() + '/alerts/hr10.json?orderBy="$key"&limitToLast=8', { cache: 'no-store' });
+      const res = await fetchWithTimeout(getDbUrl() + '/alerts/hr10.json?orderBy="$key"&limitToLast=12', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const raw = await res.json();
       const list = sanitizeIncomingAlerts(raw);
@@ -509,7 +645,7 @@ window.HR10_LIVE = (function () {
     }
   }
 
-  /* ---------- Smart Bus Broadcast (Native Background GPS + Web Fallback) ---------- */
+  /* ---------- Smart Bus Broadcast (GPS Jitter Buffer + Native Background GPS) ---------- */
   function getBroadcastState() {
     const st = readCache(BROADCAST_KEY, { active: false, detectedDir: null, status: 'idle' });
     if (st.active && st.startedAt && Date.now() - st.startedAt > BROADCAST_MAX_MS) {
@@ -542,10 +678,11 @@ window.HR10_LIVE = (function () {
     clearNativeWatcherSilently();
     firstRoadSample = null;
     emaSpeedKmh = 0;
+    offRoadStrikeCount = 0;
     writeCache(BROADCAST_KEY, { active: false, detectedDir: null, status: 'idle' });
   }
 
-  async function handleIncomingGpsPoint(lat, lng, speedKmh, config, cb) {
+  async function handleIncomingGpsPoint(lat, lng, speedKmh, accuracyM, config, cb) {
     const st = getBroadcastState();
     if (!st.active) {
       stopBroadcast();
@@ -553,19 +690,42 @@ window.HR10_LIVE = (function () {
       return;
     }
 
-    const geo = window.HR10_GEOGUARD.analyzePointOnRoute(lat, lng, config);
-    if (!geo.onMainRoad) {
-      stopBroadcast();
-      if (cb.onNotInBus) cb.onNotInBus(geo.distanceFromRoadM);
-      if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+    // Ignore wildly inaccurate GPS spikes while already broadcasting
+    if (st.hasPublishedOnce && Number.isFinite(accuracyM) && accuracyM > MAX_ACCEPTABLE_ACCURACY_M) {
       return;
     }
+
+    const geo = window.HR10_GEOGUARD.analyzePointOnRoute(lat, lng, config);
+    const isWithinCorridor = geo.onMainRoad || Boolean(geo.terminal) ||
+      (st.hasPublishedOnce && geo.distanceFromRoadM <= BROADCAST_CORRIDOR_TOLERANCE_M);
+
+    if (!isWithinCorridor) {
+      // Initial check rejects immediately if clearly off-route; active broadcast uses 3-strike jitter buffer
+      if (!st.hasPublishedOnce) {
+        stopBroadcast();
+        if (cb.onNotInBus) cb.onNotInBus(geo.distanceFromRoadM);
+        if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+        return;
+      }
+      offRoadStrikeCount += 1;
+      if (offRoadStrikeCount >= MAX_CONSECUTIVE_OFF_ROAD) {
+        stopBroadcast();
+        if (cb.onNotInBus) cb.onNotInBus(geo.distanceFromRoadM);
+        if (cb.onStateChange) cb.onStateChange(getBroadcastState());
+      }
+      return;
+    }
+
+    offRoadStrikeCount = 0;
 
     const currentSample = { lat: lat, lng: lng, progressKm: geo.progressKm, ts: Date.now() };
     let detectedDir = st.detectedDir;
 
     if (!detectedDir) {
-      if (!firstRoadSample) {
+      // If user starts right at Sonipat Bus Stand or Khanpur Kalan Stand, direction is immediately known
+      if (geo.terminal && geo.terminal.direction_id) {
+        detectedDir = geo.terminal.direction_id;
+      } else if (!firstRoadSample) {
         firstRoadSample = currentSample;
         writeCache(BROADCAST_KEY, {
           active: true,
@@ -577,10 +737,11 @@ window.HR10_LIVE = (function () {
         });
         if (cb.onStateChange) cb.onStateChange(getBroadcastState());
         return;
+      } else {
+        detectedDir = window.HR10_GEOGUARD.detectDirection(firstRoadSample, currentSample);
+        if (!detectedDir) return;
       }
 
-      detectedDir = window.HR10_GEOGUARD.detectDirection(firstRoadSample, currentSample);
-      if (!detectedDir) return;
       writeCache(BROADCAST_KEY, {
         active: true,
         detectedDir: detectedDir,
@@ -630,13 +791,13 @@ window.HR10_LIVE = (function () {
     const bg = getCapPlugin('BackgroundGeolocation');
     const useNativeBg = Boolean(isNativeApk() && bg && typeof bg.addWatcher === 'function');
 
-    // Clean any previous active watcher first
     if (webWatchId !== null && navigator.geolocation) {
       try { navigator.geolocation.clearWatch(webWatchId); } catch (e) {}
       webWatchId = null;
     }
     await clearNativeWatcherSilently();
     firstRoadSample = null;
+    offRoadStrikeCount = 0;
 
     const initialState = resumeState && resumeState.active ? {
       active: true,
@@ -657,10 +818,8 @@ window.HR10_LIVE = (function () {
     writeCache(BROADCAST_KEY, initialState);
     if (cb.onStateChange) cb.onStateChange(getBroadcastState());
 
-    // 1. NATIVE ANDROID APK PATH (Persistent Background GPS + Foreground Notification)
     if (useNativeBg) {
       try {
-        // Ensure Notification permission on Android 13+ so Foreground Service notification displays cleanly
         const notifStatus = await getNotificationPermissionStatus();
         if (notifStatus !== 'granted') {
           await requestNotificationPermission();
@@ -689,7 +848,7 @@ window.HR10_LIVE = (function () {
             }
             if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return;
             const speedKmh = location.speed && location.speed > 0 ? Math.max(0, location.speed * 3.6) : 0;
-            handleIncomingGpsPoint(location.latitude, location.longitude, speedKmh, config, cb);
+            handleIncomingGpsPoint(location.latitude, location.longitude, speedKmh, location.accuracy, config, cb);
           }
         );
 
@@ -704,7 +863,6 @@ window.HR10_LIVE = (function () {
       }
     }
 
-    // 2. WEB BROWSER FALLBACK PATH
     if (!navigator.geolocation) {
       stopBroadcast();
       if (cb.onError) cb.onError('GPS is not supported on this browser.');
@@ -715,7 +873,7 @@ window.HR10_LIVE = (function () {
     webWatchId = navigator.geolocation.watchPosition(
       function (pos) {
         const speedKmh = pos.coords.speed ? Math.max(0, pos.coords.speed * 3.6) : 0;
-        handleIncomingGpsPoint(pos.coords.latitude, pos.coords.longitude, speedKmh, config, cb);
+        handleIncomingGpsPoint(pos.coords.latitude, pos.coords.longitude, speedKmh, pos.coords.accuracy, config, cb);
       },
       function (err) {
         stopBroadcast();
@@ -737,7 +895,6 @@ window.HR10_LIVE = (function () {
     }
   }
 
-  // On pagehide: stop foreground polling only; DO NOT kill native Android background GPS service!
   window.addEventListener('pagehide', function () {
     stopSmartPolling();
     if (!isNativeApk() && webWatchId !== null && navigator.geolocation) {
@@ -745,7 +902,6 @@ window.HR10_LIVE = (function () {
       webWatchId = null;
     }
   });
-
 
   /* ---------- Daily Commuter Auto-Mode & Local-Only Bus Auto-Detection ---------- */
   function isDailyCommuterAutoEnabled() {
@@ -761,13 +917,11 @@ window.HR10_LIVE = (function () {
     if (localAutoDetectRunning || !config || !window.HR10_GEOGUARD || !window.HR10_ENGINE) return;
     if (getBroadcastState().active) return;
 
-    // Respect recent nudge dismissal (30 min cooldown)
     try {
       const lastDismiss = Number(sessionStorage.getItem(NUDGE_DISMISSED_KEY) || 0);
       if (lastDismiss && Date.now() - lastDismiss < 30 * 60 * 1000) return;
     } catch (e) {}
 
-    // Trust-first: ONLY run if location permission is ALREADY granted (never prompt on startup)
     const perm = await checkLocationPermissionStatus();
     if (perm !== 'granted') return;
 
@@ -776,16 +930,15 @@ window.HR10_LIVE = (function () {
       const p1 = await getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 5000, maximumAge: 2000, requestPermission: false });
       if (!p1 || !p1.coords) return;
       const g1 = window.HR10_GEOGUARD.analyzePointOnRoute(p1.coords.latitude, p1.coords.longitude, config);
-      if (!g1.onMainRoad) return;
+      if (!g1.onMainRoad && !g1.terminal) return;
 
-      // Wait ~6 seconds locally to verify movement speed > 15 km/h (zero server upload)
       await new Promise(function (r) { setTimeout(r, 6000); });
       if (getBroadcastState().active) return;
 
       const p2 = await getCurrentPositionSafe({ enableHighAccuracy: true, timeout: 5000, maximumAge: 1000, requestPermission: false });
       if (!p2 || !p2.coords) return;
       const g2 = window.HR10_GEOGUARD.analyzePointOnRoute(p2.coords.latitude, p2.coords.longitude, config);
-      if (!g2.onMainRoad) return;
+      if (!g2.onMainRoad && !g2.terminal) return;
 
       const distM = window.HR10_GEOGUARD.haversineMeters(
         p1.coords.latitude, p1.coords.longitude,
@@ -796,9 +949,11 @@ window.HR10_LIVE = (function () {
       const reportedSpeedKmh = (p2.coords.speed && p2.coords.speed > 0) ? p2.coords.speed * 3.6 : 0;
       const speedKmh = Math.max(calcSpeedKmh, reportedSpeedKmh);
 
-      if (speedKmh < 15) return;
+      if (speedKmh < 15 || speedKmh > 75) return;
 
-      const detectedDir = window.HR10_GEOGUARD.detectDirection(g1, g2) || 'sonipat_to_khanpur';
+      const detectedDir = window.HR10_GEOGUARD.detectDirection(g1, g2) || (g1.terminal && g1.terminal.direction_id);
+      if (!detectedDir) return;
+
       const activeInfo = window.HR10_ENGINE.getActiveAndNextTrip(config, detectedDir, 'all');
       const inScheduleWindow = Boolean(activeInfo.runningTrips && activeInfo.runningTrips.length > 0);
       if (!inScheduleWindow) return;
@@ -811,6 +966,8 @@ window.HR10_LIVE = (function () {
         stopDwellCount: 0,
         hasNearbyCorroboration: Boolean(getActiveLive(detectedDir))
       });
+
+      if (confidence < AUTO_DETECT_MIN_CONFIDENCE) return;
 
       const matchInfo = {
         directionId: detectedDir,
@@ -831,6 +988,13 @@ window.HR10_LIVE = (function () {
     }
   }
 
+  // Register lightweight offline Service Worker on Web/PWA (skip inside native Capacitor shell)
+  if (!isNativeApk() && typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location && /^https?:$/i.test(window.location.protocol)) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+
   return {
     isNativeApk,
     isDailyCommuterAutoEnabled,
@@ -845,6 +1009,8 @@ window.HR10_LIVE = (function () {
     fetchWithTimeout,
     syncAllState,
     fetchLiveFromFirebase,
+    getActiveLives,
+    getAllActiveLives,
     getActiveLive,
     getAnyActiveLive,
     publishLive,

@@ -18,7 +18,8 @@ window.HR10_UI = (function () {
     bell: '<svg class="icon" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
     bellXs: '<svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
     radio: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/></svg>',
-    download: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+    download: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    star: '<svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
   };
 
   let toastEl = null;
@@ -35,6 +36,81 @@ window.HR10_UI = (function () {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+
+  /* Lightweight EN / Hindi Localization (Zero-Emoji) */
+  const HI_STOPS = {
+    sonipat_bus_stand: 'सोनीपत बस स्टैंड',
+    tharu: 'थारू',
+    shahzadpur: 'शहजादपुर',
+    sandal: 'संदल',
+    chatiya: 'चिटाना / चटिया',
+    panchi: 'पांची',
+    udesipur: 'उदेशीपुर',
+    purkhas: 'पुरखास',
+    shekhpura: 'शेखपुरा मोड़',
+    bhambari: 'भंबेवा / भंभारी',
+    saiya_khera: 'सैया खेड़ा',
+    kalana: 'कलाना',
+    moi_hooda: 'मोई हुड्डा',
+    dubheta: 'दुभेटा',
+    kasandi: 'कसांडी',
+    khanpur_kalan: 'खानपुर कलां'
+  };
+
+  const I18N = {
+    en: {
+      nextUp: 'Next: Sonipat to Khanpur',
+      nextDn: 'Next: Khanpur to Sonipat',
+      viewSchedule: 'View Full Bus Schedule',
+      insideBus: 'Inside this bus?',
+      insideSub: 'Auto-checks main road & direction',
+      noLive: 'Nobody sharing live right now',
+      tapToTrack: 'Tap to Track',
+      quickSteps: 'Quick Route Steps',
+      fullLine: 'Full Line',
+      myStop: 'My Stop',
+      pickStop: 'Select your daily stop',
+      dirUp: 'Sonipat to Khanpur',
+      dirDn: 'Khanpur to Sonipat',
+      tomorrow: 'Tomorrow'
+    },
+    hi: {
+      nextUp: 'अगली: सोनीपत से खानपुर',
+      nextDn: 'अगली: खानपुर से सोनीपत',
+      viewSchedule: 'पूरा बस टाइमटेबल देखें',
+      insideBus: 'क्या आप इस बस में हैं?',
+      insideSub: 'मेन रोड और दिशा अपने-आप जांचेगा',
+      noLive: 'अभी कोई लाइव लोकेशन शेयर नहीं कर रहा',
+      tapToTrack: 'लाइव मैप देखें',
+      quickSteps: 'त्वरित रूट स्टॉप्स',
+      fullLine: 'पूरा रूट',
+      myStop: 'मेरा स्टॉप',
+      pickStop: 'अपना रोज़ का स्टॉप चुनें',
+      dirUp: 'सोनीपत से खानपुर',
+      dirDn: 'खानपुर से सोनीपत',
+      tomorrow: 'कल'
+    }
+  };
+
+  function getLang() {
+    return (window.HR10_DATA && typeof window.HR10_DATA.getLanguage === 'function')
+      ? window.HR10_DATA.getLanguage()
+      : 'en';
+  }
+
+  function t(key) {
+    const lang = getLang();
+    return (I18N[lang] && I18N[lang][key]) || (I18N.en && I18N.en[key]) || key;
+  }
+
+  function formatStopName(stop) {
+    if (!stop) return '';
+    if (getLang() === 'hi' && stop.id && HI_STOPS[stop.id]) {
+      return HI_STOPS[stop.id];
+    }
+    return stop.name || '';
   }
 
   function renderBrandAsset(containerEl, type, sizeClass) {
@@ -63,20 +139,40 @@ window.HR10_UI = (function () {
     if (window.maplibregl) return Promise.resolve(window.maplibregl);
     if (mapLibrePromise) return mapLibrePromise;
 
+    const SOURCES = [
+      { js: './vendor/maplibre/maplibre-gl.js', css: './vendor/maplibre/maplibre-gl.css' },
+      { js: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js', css: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css' },
+      { js: 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js', css: 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css' }
+    ];
+
     mapLibrePromise = new Promise(function (resolve) {
-      if (!document.querySelector('link[data-ml-css]')) {
+      function tryIndex(idx) {
+        if (window.maplibregl) { resolve(window.maplibregl); return; }
+        if (idx >= SOURCES.length) { resolve(null); return; }
+        const pair = SOURCES[idx];
+
+        const oldCss = document.querySelector('link[data-ml-css]');
+        if (oldCss) oldCss.remove();
         const css = document.createElement('link');
         css.rel = 'stylesheet';
         css.setAttribute('data-ml-css', '1');
-        css.href = './vendor/maplibre/maplibre-gl.css';
+        css.href = pair.css;
         document.head.appendChild(css);
+
+        const sc = document.createElement('script');
+        sc.src = pair.js;
+        sc.async = true;
+        sc.onload = function () {
+          if (window.maplibregl) resolve(window.maplibregl);
+          else tryIndex(idx + 1);
+        };
+        sc.onerror = function () {
+          sc.remove();
+          tryIndex(idx + 1);
+        };
+        document.head.appendChild(sc);
       }
-      const sc = document.createElement('script');
-      sc.src = './vendor/maplibre/maplibre-gl.js';
-      sc.async = true;
-      sc.onload = function () { resolve(window.maplibregl || null); };
-      sc.onerror = function () { resolve(null); };
-      document.head.appendChild(sc);
+      tryIndex(0);
     });
     return mapLibrePromise;
   }
@@ -276,6 +372,11 @@ window.HR10_UI = (function () {
             '<button type="button" class="report-action-btn" data-msg="Bus start ho gayi"><span>Bus start ho gayi</span><span class="report-action-tag">Started</span></button>' +
             '<button type="button" class="report-action-btn" data-msg="Bus abhi khadi hai"><span>Bus abhi khadi hai</span><span class="report-action-tag">Waiting</span></button>' +
             '<button type="button" class="report-action-btn" data-msg="Bus late hai"><span>Bus late hai</span><span class="report-action-tag">Late</span></button>' +
+          '</div>' +
+          '<div class="crowd-tags-row">' +
+            '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Seat available">Seat available</button>' +
+            '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus full / Standing">Bus full</button>' +
+            '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus cancelled">Cancelled</button>' +
           '</div>';
 
         bodyEl.querySelector('#recheckBellGpsBtn').onclick = checkGpsNow;
@@ -303,7 +404,12 @@ window.HR10_UI = (function () {
         '<div class="report-options-grid">' +
           '<button type="button" class="report-action-btn" data-msg="Bus ruki hui hai"><span>Bus ruki hui hai</span><span class="report-action-tag">Stopped</span></button>' +
           '<button type="button" class="report-action-btn" data-msg="Bus chal padi"><span>Bus chal padi</span><span class="report-action-tag">Moving</span></button>' +
-        '</div>';
+        '</div>' +
+          '<div class="crowd-tags-row">' +
+            '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Seat available">Seat available</button>' +
+            '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus full / Standing">Bus full</button>' +
+            '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus cancelled">Cancelled</button>' +
+          '</div>';
 
       bodyEl.querySelector('#recheckBellGpsBtn').onclick = checkGpsNow;
       bodyEl.querySelectorAll('[data-bdir]').forEach(function (b) {
@@ -379,9 +485,45 @@ window.HR10_UI = (function () {
     liberty: 'https://tiles.openfreemap.org/styles/liberty'
   };
 
-  function applyVerifiedRoadLayers(map, coords) {
+  function applyVerifiedRoadLayers(map, coords, config) {
     if (!map || !coords || coords.length < 2) return;
     try {
+      // Draw alternate HR10 routes first (dashed colored corridors) so main blue corridor sits cleanly on top
+      const altRoutes = (config && Array.isArray(config.alternate_routes)) ? config.alternate_routes : [];
+      altRoutes.forEach(function (rt) {
+        if (!rt || !Array.isArray(rt.coords) || rt.coords.length < 2) return;
+        const srcId = 'hr10-alt-' + rt.variant_id;
+        const feat = {
+          type: 'Feature',
+          properties: { label: rt.label || rt.variant_id, variant_id: rt.variant_id },
+          geometry: { type: 'LineString', coordinates: rt.coords }
+        };
+        if (map.getSource(srcId)) {
+          map.getSource(srcId).setData(feat);
+          return;
+        }
+        map.addSource(srcId, { type: 'geojson', data: feat });
+        map.addLayer({
+          id: srcId + '-casing',
+          type: 'line',
+          source: srcId,
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#FFFFFF', 'line-width': 5.5, 'line-opacity': 0.85 }
+        });
+        map.addLayer({
+          id: srcId + '-line',
+          type: 'line',
+          source: srcId,
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': rt.color || '#7C3AED',
+            'line-width': 3.2,
+            'line-opacity': 0.88,
+            'line-dasharray': [2.2, 1.4]
+          }
+        });
+      });
+
       const feature = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
       if (map.getSource('hr10-road')) {
         map.getSource('hr10-road').setData(feature);
@@ -436,6 +578,9 @@ window.HR10_UI = (function () {
       try {
         const bounds = new ml.LngLatBounds();
         roadCoords.forEach(c => bounds.extend(c));
+        ((config && config.alternate_routes) || []).forEach(function (rt) {
+          (rt.coords || []).forEach(function (c) { bounds.extend(c); });
+        });
         map.fitBounds(bounds, { padding: opts.fitPadding || 34, duration: durationMs || 0 });
       } catch (e) {}
     }
@@ -496,7 +641,7 @@ window.HR10_UI = (function () {
 
     map.on('style.load', function () {
       if (isDestroyed) return;
-      applyVerifiedRoadLayers(map, roadCoords);
+      applyVerifiedRoadLayers(map, roadCoords, config);
       if (typeof opts.onStyleReady === 'function') opts.onStyleReady(map, roadCoords);
     });
 
@@ -517,7 +662,13 @@ window.HR10_UI = (function () {
 
     map.hr10FitRoute = function () { fitToRoute(380); };
     map.hr10SetVariant = renderStopPins;
-    map.hr10GetRoadCoords = function () { return roadCoords; };
+    map.hr10GetRoadCoords = function (variantId) {
+      if (variantId && config && Array.isArray(config.alternate_routes)) {
+        const found = config.alternate_routes.find(function (r) { return r.variant_id === variantId; });
+        if (found && found.coords && found.coords.length >= 2) return found.coords;
+      }
+      return roadCoords;
+    };
     map.hr10RenderAlerts = renderCommunityAlertsOnMap;
     return map;
   }
@@ -839,40 +990,49 @@ window.HR10_UI = (function () {
     }
   }
 
-  async function checkForAppUpdate(config) {
-    if (!config || !window.HR10_LIVE || typeof window.HR10_LIVE.fetchWithTimeout !== 'function') return;
+  async function checkForAppUpdate(config, opts) {
+    const manual = Boolean(opts && opts.manual);
+    if (!config || !window.HR10_LIVE || typeof window.HR10_LIVE.fetchWithTimeout !== 'function') return false;
     const proxyUrl = (config.firebase && config.firebase.proxyURL)
       ? config.firebase.proxyURL.replace(/\/+$/, '')
       : '';
-    if (!proxyUrl) return;
+    if (!proxyUrl) return false;
 
-    const currentVer = String(config.app_version || '1.2.0').split('-')[0];
+    const currentVer = String(config.app_version || '1.4.0').split('-')[0];
 
     try {
       const res = await window.HR10_LIVE.fetchWithTimeout(proxyUrl + '/api/version', { cache: 'no-store' }, 4500);
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (manual) showToast('Could not reach update server');
+        return false;
+      }
       const data = await res.json();
-      if (!data || !data.latestVersion) return;
+      if (!data || !data.latestVersion) return false;
 
       const latestVer = String(data.latestVersion).trim();
-      if (!isNewerVersion(currentVer, latestVer)) return;
+      if (!isNewerVersion(currentVer, latestVer)) {
+        if (manual) showToast('You are on the latest version (v' + currentVer + ')');
+        return false;
+      }
 
       const downloadUrl = isSafeGithubUrl(data.downloadUrl)
         ? data.downloadUrl
-        : 'https://github.com/';
+        : 'https://github.com/hrlivetracking-cyber/hr10-bus-tracker/releases/latest';
 
-      // Fire local notification once per new version (if permission granted)
       sendUpdateNotification(latestVer);
 
-      // Show popup unless dismissed in this session (always show if forceUpdate is true)
       let dismissedVer = '';
       try { dismissedVer = sessionStorage.getItem('hr10_update_dismissed_ver') || ''; } catch (e) {}
-      if (!data.forceUpdate && dismissedVer === latestVer) return;
+      if (!manual && !data.forceUpdate && dismissedVer === latestVer) return true;
 
       setTimeout(function () {
         showUpdateModal(currentVer, latestVer, downloadUrl, data.releaseNotes, Boolean(data.forceUpdate));
-      }, 900);
-    } catch (e) {}
+      }, manual ? 100 : 900);
+      return true;
+    } catch (e) {
+      if (manual) showToast('Offline - Could not check updates');
+      return false;
+    }
   }
 
 
@@ -1020,6 +1180,9 @@ window.HR10_UI = (function () {
     maybePromptNotificationsOnStart,
     showLocationSettingsPrompt,
     MAP_STYLES,
+    getLang,
+    t,
+    formatStopName,
     escapeHtml,
     renderBrandAsset,
     ensureMapLibreLoaded,
