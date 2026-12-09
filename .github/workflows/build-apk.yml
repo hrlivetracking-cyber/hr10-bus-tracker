@@ -6,6 +6,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -31,7 +34,7 @@ jobs:
       - name: Prepare Offline Web Bundle (www/)
         run: |
           mkdir -p www/vendor/maplibre
-          cp -r index.html map.html timetable.html stops.html share.html about.html manifest.json assets css data js www/
+          cp -r index.html map.html timetable.html stops.html share.html about.html manifest.json sw.js assets css data js www/
           cp node_modules/maplibre-gl/dist/maplibre-gl.js www/vendor/maplibre/maplibre-gl.js
           cp node_modules/maplibre-gl/dist/maplibre-gl.css www/vendor/maplibre/maplibre-gl.css
 
@@ -40,13 +43,32 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Inject Background GPS, Foreground Service & Notification Permissions + Icons
+      - name: Configure Version, Permissions & Adaptive Icons
         run: |
           python3 -m pip install --quiet pillow
           python3 - << 'EOF'
-          import os
+          import json, os, re
           from PIL import Image
 
+          # 1. Sync versionName and numeric versionCode from package.json into android/app/build.gradle
+          with open("package.json", "r", encoding="utf-8") as f:
+              pkg = json.load(f)
+          ver_name = str(pkg.get("version", "1.4.0-beta"))
+          clean_nums = [int(x) for x in re.findall(r"\d+", ver_name.split("-")[0])]
+          while len(clean_nums) < 3:
+              clean_nums.append(0)
+          ver_code = clean_nums[0] * 10000 + clean_nums[1] * 100 + clean_nums[2]
+
+          gradle_path = "android/app/build.gradle"
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              gtxt = f.read()
+          gtxt = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", gtxt, count=1)
+          gtxt = re.sub(r'versionName\s+"[^"]+"', f'versionName "{ver_name}"', gtxt, count=1)
+          with open(gradle_path, "w", encoding="utf-8") as f:
+              f.write(gtxt)
+          print(f"Synced Android versionCode={ver_code}, versionName={ver_name}")
+
+          # 2. Inject required permissions into AndroidManifest.xml
           manifest = "android/app/src/main/AndroidManifest.xml"
           with open(manifest, "r", encoding="utf-8") as f:
               txt = f.read()
@@ -72,35 +94,71 @@ jobs:
           with open(manifest, "w", encoding="utf-8") as f:
               f.write(txt)
 
-          # Generate crisp launcher icons across all Android densities from assets/app-icon.png
+          # 3. Generate launcher icons + proper 108dp padded Adaptive Icon foregrounds
           icon_path = "assets/app-icon.png"
           if os.path.exists(icon_path):
               src = Image.open(icon_path).convert("RGBA")
               densities = {
-                  "mipmap-mdpi": 48,
-                  "mipmap-hdpi": 72,
-                  "mipmap-xhdpi": 96,
-                  "mipmap-xxhdpi": 144,
-                  "mipmap-xxxhdpi": 192,
+                  "mipmap-mdpi": (48, 108),
+                  "mipmap-hdpi": (72, 162),
+                  "mipmap-xhdpi": (96, 216),
+                  "mipmap-xxhdpi": (144, 324),
+                  "mipmap-xxxhdpi": (192, 432),
               }
               res_dir = "android/app/src/main/res"
-              for folder, sz in densities.items():
+              for folder, (legacy_sz, fg_sz) in densities.items():
                   out_dir = os.path.join(res_dir, folder)
                   if os.path.isdir(out_dir):
-                      resized = src.resize((sz, sz), Image.LANCZOS)
-                      for fname in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
-                          resized.save(os.path.join(out_dir, fname), format="PNG")
-          print("All native permissions and launcher icons configured cleanly.")
+                      legacy_img = src.resize((legacy_sz, legacy_sz), Image.LANCZOS)
+                      legacy_img.save(os.path.join(out_dir, "ic_launcher.png"), format="PNG")
+                      legacy_img.save(os.path.join(out_dir, "ic_launcher_round.png"), format="PNG")
+
+                      # Place artwork inside Android's 66% safe zone on a transparent 108dp canvas
+                      canvas = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 0))
+                      inner_sz = int(round(fg_sz * 0.66))
+                      inner_img = src.resize((inner_sz, inner_sz), Image.LANCZOS)
+                      offset = (fg_sz - inner_sz) // 2
+                      canvas.paste(inner_img, (offset, offset), inner_img)
+                      canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"), format="PNG")
+          print("Permissions, versioning, and adaptive icons configured cleanly.")
           EOF
 
-      - name: Build Debug Beta APK
+      - name: Build Signed Release APK (or Debug Fallback)
+        id: build_step
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+            cp app/build/outputs/apk/release/app-release.apk ../HR10-Transit-v1.4-Beta.apk
+            echo "apk_path=HR10-Transit-v1.4-Beta.apk" >> $GITHUB_OUTPUT
+            echo "build_type=signed-release" >> $GITHUB_OUTPUT
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../HR10-Transit-v1.4-Beta-debug.apk
+            echo "apk_path=HR10-Transit-v1.4-Beta-debug.apk" >> $GITHUB_OUTPUT
+            echo "build_type=debug" >> $GITHUB_OUTPUT
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HR10-Transit-Beta-v1.3-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: HR10-Transit-Beta-v1.4-APK
+          path: ${{ steps.build_step.outputs.apk_path }}
+
+      - name: Publish GitHub Release on Tag Push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.build_step.outputs.apk_path }}
+          generate_release_notes: true
