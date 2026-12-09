@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10B981" />
-  <title>Policy & Sources - HR10 Transit</title>
+  <title>Settings &amp; Policy - HR10 Transit</title>
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="stylesheet" href="./css/theme.css" />
   <link rel="stylesheet" href="./css/components.css" />
@@ -15,11 +15,56 @@
 
   <main class="app-shell">
     <header class="top-bar">
-      <a href="./index.html" class="back-link"><span id="backIcon"></span> Policy &amp; Information</a>
+      <a href="./index.html" class="back-link"><span id="backIcon"></span> Settings &amp; Policy</a>
     </header>
 
+    <!-- App Settings & Commuter Preferences -->
     <section class="card">
-      <span class="section-pill">HR10 Transit v1.3 Beta • Non-Affiliation Disclaimer</span>
+      <span class="section-pill">Commuter Settings</span>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">Daily Commuter Auto-Share</div>
+          <div class="settings-sub">Auto-start anonymous live sharing when detected moving on an HR10 bus.</div>
+        </div>
+        <button type="button" class="toggle-switch" id="dailyAutoToggle" role="switch" aria-checked="false" aria-label="Daily Commuter Auto-Share"></button>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">My Favorite Stop</div>
+          <div class="settings-sub">Shows next bus ETA on Home screen.</div>
+        </div>
+        <select id="settingsFavStop" class="my-stop-select" aria-label="Select favorite stop"></select>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">Bus Arrival Alert (2 Stops Before)</div>
+          <div class="settings-sub">Notify when a live HR10 bus is approaching your favorite stop.</div>
+        </div>
+        <button type="button" class="toggle-switch" id="arrivalAlertToggle" role="switch" aria-checked="false" aria-label="Bus Arrival Alert"></button>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">App Language</div>
+          <div class="settings-sub">Switch stop names &amp; home labels between English and Hindi.</div>
+        </div>
+        <button type="button" class="lang-toggle-btn" id="settingsLangBtn">English</button>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">App Version (v1.4.0-beta)</div>
+          <div class="settings-sub">Check GitHub Releases for the latest HR10 Transit APK.</div>
+        </div>
+        <button type="button" class="btn-white-pill" id="checkUpdateBtn" style="color:var(--google-blue);">Check Now</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="section-pill">HR10 Transit v1.4 Beta • Non-Affiliation Disclaimer</span>
       <p style="font-size:13px; color:var(--text-secondary); line-height:1.6;">
         <strong>HR10 Transit</strong> is an independent, free, non-commercial, open-source community project built for daily commuters on the Sonipat to Khanpur Kalan (HR10) corridor. It is <strong>not affiliated with, endorsed by, or officially connected to Haryana Roadways (HARTRANS)</strong> or any government department.
       </p>
@@ -78,9 +123,97 @@
     <a href="./index.html" class="btn btn-navy">Back to Home</a>
   </main>
 
+  <script src="./data/route-config.js"></script>
+  <script src="./js/dataLoader.js"></script>
+  <script src="./js/busEngine.js"></script>
+  <script src="./js/liveService.js"></script>
   <script src="./js/uiCommon.js"></script>
   <script>
-    document.getElementById('backIcon').innerHTML = window.HR10_UI.ICONS.back;
+    (function () {
+      const UI = window.HR10_UI;
+      const DATA = window.HR10_DATA;
+      const ENGINE = window.HR10_ENGINE;
+      const LIVE = window.HR10_LIVE;
+      const config = DATA.getConfigSync();
+
+      document.getElementById('backIcon').innerHTML = UI.ICONS.back;
+
+      const dailyToggle = document.getElementById('dailyAutoToggle');
+      const favSelect = document.getElementById('settingsFavStop');
+      const alertToggle = document.getElementById('arrivalAlertToggle');
+      const langBtn = document.getElementById('settingsLangBtn');
+      const checkUpdBtn = document.getElementById('checkUpdateBtn');
+
+      function syncSettingsUI() {
+        const autoOn = LIVE.isDailyCommuterAutoEnabled();
+        dailyToggle.classList.toggle('on', autoOn);
+        dailyToggle.setAttribute('aria-checked', String(autoOn));
+
+        const alertOn = DATA.isArrivalAlertEnabled();
+        alertToggle.classList.toggle('on', alertOn);
+        alertToggle.setAttribute('aria-checked', String(alertOn));
+
+        const lang = DATA.getLanguage();
+        langBtn.textContent = lang === 'hi' ? 'हिंदी' : 'English';
+
+        if (config) {
+          const fav = DATA.getFavoriteStop();
+          const ordered = ENGINE.getOrderedStops(config, 'sonipat_to_khanpur', 'all');
+          favSelect.innerHTML = '<option value="">None</option>' +
+            ordered.map(function (s) {
+              return '<option value="' + UI.escapeHtml(s.id) + '"' + (s.id === fav ? ' selected' : '') + '>' +
+                UI.escapeHtml(UI.formatStopName(s)) + '</option>';
+            }).join('');
+        }
+      }
+
+      dailyToggle.addEventListener('click', function () {
+        const next = !LIVE.isDailyCommuterAutoEnabled();
+        LIVE.setDailyCommuterAutoEnabled(next);
+        syncSettingsUI();
+        UI.showToast(next ? 'Daily Commuter Auto-Share enabled' : 'Daily Commuter Auto-Share turned off');
+      });
+
+      favSelect.addEventListener('change', function () {
+        DATA.setFavoriteStop(favSelect.value);
+        UI.showToast(favSelect.value ? 'Favorite stop saved' : 'Favorite stop cleared');
+      });
+
+      alertToggle.addEventListener('click', async function () {
+        const next = !DATA.isArrivalAlertEnabled();
+        if (next) {
+          if (!DATA.getFavoriteStop()) {
+            UI.showToast('Select your favorite stop first');
+            return;
+          }
+          const st = await LIVE.getNotificationPermissionStatus();
+          if (st !== 'granted') {
+            const req = await LIVE.requestNotificationPermission();
+            if (req !== 'granted') {
+              UI.showToast('Allow notifications to enable arrival alerts');
+              return;
+            }
+          }
+        }
+        DATA.setArrivalAlertEnabled(next);
+        syncSettingsUI();
+        UI.showToast(next ? 'Bus arrival alert enabled' : 'Bus arrival alert turned off');
+      });
+
+      langBtn.addEventListener('click', function () {
+        const next = DATA.getLanguage() === 'hi' ? 'en' : 'hi';
+        DATA.setLanguage(next);
+        syncSettingsUI();
+        UI.showToast(next === 'hi' ? 'भाषा: हिंदी' : 'Language: English');
+      });
+
+      checkUpdBtn.addEventListener('click', function () {
+        UI.showToast('Checking for updates...');
+        UI.checkForAppUpdate(config, { manual: true });
+      });
+
+      syncSettingsUI();
+    })();
   </script>
 </body>
 </html>

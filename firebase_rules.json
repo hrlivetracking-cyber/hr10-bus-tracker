@@ -1,0 +1,86 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live": {
+      "hr10": {
+        ".read": true,
+        "$dir": {
+          "$sid": {
+            ".validate": "($dir === 'sonipat_to_khanpur' || $dir === 'khanpur_to_sonipat') && $sid.matches(/^t_[a-z0-9]{6,16}$/) && newData.hasChildren(['sid', 'stop', 'msg', 'ts', 'lat', 'lng'])",
+            ".write": "newData.exists() && (!data.exists() || data.child('sid').val() === newData.child('sid').val() || (now - data.child('ts').val()) >= 15000)",
+            "lat": {
+              ".validate": "newData.isNumber() && newData.val() >= 28.92 && newData.val() <= 29.25"
+            },
+            "lng": {
+              ".validate": "newData.isNumber() && newData.val() >= 76.70 && newData.val() <= 77.12"
+            },
+            "km": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 45"
+            },
+            "speed_kmh": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+            },
+            "msg": {
+              ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 80 && !newData.val().matches(/.*[<>].*/)"
+            },
+            "stop": {
+              ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 45 && !newData.val().matches(/.*[<>].*/)"
+            },
+            "stopId": {
+              ".validate": "newData.isString() && newData.val().length <= 30 && newData.val().matches(/^[a-z0-9_]*$/)"
+            },
+            "sid": {
+              ".validate": "newData.isString() && newData.val() === $sid"
+            },
+            "ts": {
+              ".validate": "newData.isNumber() && newData.val() <= now + 10000 && newData.val() >= now - 60000"
+            },
+            "flags": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 50"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "alerts": {
+      "hr10": {
+        ".read": true,
+        "$alertId": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "$alertId.matches(/^a_[0-9]{13}_[a-z0-9]{4}$/) && newData.hasChildren(['dir', 'stop', 'msg', 'ts', 'lat', 'lng'])",
+          "dir": {
+            ".validate": "newData.val() === 'sonipat_to_khanpur' || newData.val() === 'khanpur_to_sonipat'"
+          },
+          "stop": {
+            ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 45 && !newData.val().matches(/.*[<>].*/)"
+          },
+          "stopId": {
+            ".validate": "newData.isString() && newData.val().length <= 30 && newData.val().matches(/^[a-z0-9_]*$/)"
+          },
+          "msg": {
+            ".validate": "newData.val() === 'Bus start ho gayi' || newData.val() === 'Bus abhi khadi hai' || newData.val() === 'Bus late hai' || newData.val() === 'Bus ruki hui hai' || newData.val() === 'Bus chal padi' || newData.val() === 'Seat available' || newData.val() === 'Bus full / Standing' || newData.val() === 'Bus cancelled'"
+          },
+          "matchedBus": {
+            ".validate": "newData.isString() && newData.val().length <= 75 && !newData.val().matches(/.*[<>].*/)"
+          },
+          "lat": {
+            ".validate": "newData.isNumber() && newData.val() >= 28.92 && newData.val() <= 29.25"
+          },
+          "lng": {
+            ".validate": "newData.isNumber() && newData.val() >= 76.70 && newData.val() <= 77.12"
+          },
+          "ts": {
+            ".validate": "newData.isNumber() && newData.val() <= now + 10000 && newData.val() >= now - 60000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}

@@ -108,6 +108,11 @@
               '<button type="button" class="report-action-btn" data-msg="Bus start ho gayi"><span>Bus start ho gayi</span><span class="report-action-tag">Started</span></button>' +
               '<button type="button" class="report-action-btn" data-msg="Bus abhi khadi hai"><span>Bus abhi khadi hai</span><span class="report-action-tag">Waiting</span></button>' +
               '<button type="button" class="report-action-btn" data-msg="Bus late hai"><span>Bus late hai</span><span class="report-action-tag">Late</span></button>' +
+            '</div>' +
+            '<div class="crowd-tags-row">' +
+              '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Seat available">Seat available</button>' +
+              '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus full / Standing">Bus full</button>' +
+              '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus cancelled">Cancelled</button>' +
             '</div>';
           box.querySelector('#recheckBtn').onclick = checkGps;
           bindButtons(box, currentGeo.terminal.name, currentGeo.terminal.id, matchTxt);
@@ -131,7 +136,12 @@
           '<div class="report-options-grid" style="margin-bottom:0;">' +
             '<button type="button" class="report-action-btn" data-msg="Bus ruki hui hai"><span>Bus ruki hui hai</span><span class="report-action-tag">Stopped</span></button>' +
             '<button type="button" class="report-action-btn" data-msg="Bus chal padi"><span>Bus chal padi</span><span class="report-action-tag">Moving</span></button>' +
-          '</div>';
+          '</div>' +
+            '<div class="crowd-tags-row">' +
+              '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Seat available">Seat available</button>' +
+              '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus full / Standing">Bus full</button>' +
+              '<button type="button" class="report-action-btn crowd-tag-btn" data-msg="Bus cancelled">Cancelled</button>' +
+            '</div>';
         box.querySelector('#recheckBtn').onclick = checkGps;
         box.querySelectorAll('[data-bdir]').forEach(function (b) {
           b.onclick = function () { selectedDir = b.dataset.bdir; renderCard(); };

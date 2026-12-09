@@ -16,13 +16,13 @@
   <main class="app-shell">
     <header class="top-bar">
       <a href="./index.html" class="back-link"><span id="backIcon"></span> Schedule</a>
-      <a href="./about.html" class="icon-btn" id="infoBtn" aria-label="Policy and Information"></a>
+      <a href="./about.html" class="icon-btn" id="infoBtn" aria-label="Settings, Policy and Information"></a>
     </header>
 
     <div class="navy-date-bar">
       <div>
         <strong id="todayDate"><span class="skeleton-time" aria-label="Loading"></span></strong>
-        <div style="font-size:11px; opacity:0.82; margin-top:2px;" id="busRangeLabel">First 07:20 AM - Last 06:30 PM</div>
+        <div style="font-size:11px; opacity:0.82; margin-top:2px;" id="busRangeLabel">Loading schedule...</div>
       </div>
       <span class="teal-tag">HR10</span>
     </div>
@@ -35,8 +35,8 @@
     </div>
 
     <div class="segmented">
-      <button type="button" class="seg-btn active" data-dir="sonipat_to_khanpur">Sonipat to Khanpur (20)</button>
-      <button type="button" class="seg-btn" data-dir="khanpur_to_sonipat">Khanpur to Sonipat (20)</button>
+      <button type="button" class="seg-btn active" data-dir="sonipat_to_khanpur" id="dirUpTab">Sonipat to Khanpur (20)</button>
+      <button type="button" class="seg-btn" data-dir="khanpur_to_sonipat" id="dirDnTab">Khanpur to Sonipat (20)</button>
     </div>
 
     <div class="segmented segmented-3">
@@ -48,14 +48,14 @@
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <span class="section-pill" style="margin-bottom:0;" id="listHeadingPill">20 Buses</span>
-        <span style="font-size:11px; color:var(--text-secondary); font-weight:600;">Tap bus for VIA</span>
+        <span style="font-size:11px; color:var(--text-secondary); font-weight:600;">Tap bus for VIA &amp; Stop ETA</span>
       </div>
       <div id="scheduleList"></div>
     </section>
 
     <footer class="source-watermark">
       Timetable Source: <a href="https://haryanabusinfo.in/timetable/sonipat-to-khanpur/" target="_blank" rel="noopener noreferrer">haryanabusinfo.in</a> • Data fetched: <strong id="dataFetchedDate">28 Nov 2026</strong><br />
-      Unofficial HR10 Community Reference • <a href="./about.html">All Sources &amp; Policy</a>
+      Unofficial HR10 Community Reference • <a href="./about.html">Settings, Sources &amp; Policy</a>
     </footer>
   </main>
 
@@ -67,7 +67,8 @@
     (function () {
       const UI = window.HR10_UI;
       const ENGINE = window.HR10_ENGINE;
-      const config = window.HR10_DATA.getConfigSync();
+      const DATA = window.HR10_DATA;
+      const config = DATA.getConfigSync();
 
       document.getElementById('backIcon').innerHTML = UI.ICONS.back;
       document.getElementById('infoBtn').innerHTML = UI.ICONS.shield;
@@ -75,11 +76,22 @@
         new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
 
       if (!config) return;
-      if (config.timetable_fetched_date) {
-        document.getElementById('dataFetchedDate').textContent = config.timetable_fetched_date;
-      }
+
       let currentDir = 'sonipat_to_khanpur';
       let currentSlot = 'all';
+
+      function syncDateLabels() {
+        if (config.timetable_fetched_date) {
+          document.getElementById('dataFetchedDate').textContent = config.timetable_fetched_date;
+        }
+        if (config.last_verified_date) {
+          document.getElementById('lastVerifiedDate').textContent = config.last_verified_date;
+        }
+        const upCount = ENGINE.getTripsByDirection(config, 'sonipat_to_khanpur', 'all').length;
+        const dnCount = ENGINE.getTripsByDirection(config, 'khanpur_to_sonipat', 'all').length;
+        document.getElementById('dirUpTab').textContent = 'Sonipat to Khanpur (' + upCount + ')';
+        document.getElementById('dirDnTab').textContent = 'Khanpur to Sonipat (' + dnCount + ')';
+      }
 
       function renderSchedule() {
         const allDirTrips = ENGINE.getTripsByDirection(config, currentDir, 'all');
@@ -92,10 +104,13 @@
           return true;
         });
 
-        document.getElementById('busRangeLabel').textContent =
-          currentDir === 'sonipat_to_khanpur'
-            ? 'First 07:20 AM - Last 06:30 PM - All Days'
-            : 'First 06:15 AM - Last 02:30 PM - All Days';
+        if (allDirTrips.length) {
+          const firstStr = ENGINE.minutesToTime(ENGINE.timeToMinutes(allDirTrips[0].departure_time));
+          const lastStr = ENGINE.minutesToTime(ENGINE.timeToMinutes(allDirTrips[allDirTrips.length - 1].departure_time));
+          document.getElementById('busRangeLabel').textContent = 'First ' + firstStr + ' - Last ' + lastStr + ' - All Days';
+        } else {
+          document.getElementById('busRangeLabel').textContent = 'No buses scheduled';
+        }
 
         document.getElementById('listHeadingPill').textContent =
           (currentDir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat') +
@@ -110,27 +125,32 @@
         container.innerHTML = filtered.map(function (t) {
           const isActive = activeInfo.runningTrips.some(function (r) { return r.trip.trip_id === t.trip_id; });
           const badgeCls = ENGINE.getVariantBadgeClass(t.variant_id);
-          const depotShort = t.operator.indexOf('Gohana') !== -1 ? 'Gohana Sub-Depot' : 'Sonepat Depot';
+          const depotShort = (t.operator || '').indexOf('Gohana') !== -1 ? 'Gohana Sub-Depot' : 'Sonepat Depot';
           const fromNote = t.from === 'Khanpur PGI' ? ' - From Khanpur PGI' : '';
+          const timelineHref = './stops.html?dir=' + encodeURIComponent(currentDir) +
+            '&dep=' + encodeURIComponent(t.departure_time) +
+            '&variant=' + encodeURIComponent(t.variant_id || 'all');
 
           return '<div class="trip-row">' +
             '<button type="button" class="trip-btn">' +
               '<div>' +
                 '<div><span class="schedule-time">' + ENGINE.minutesToTime(ENGINE.timeToMinutes(t.departure_time)) + '</span>' +
                 (isActive ? '<span class="active-label">Running</span>' : '') + '</div>' +
-                '<div class="trip-subline">' + depotShort + ' - ' + t.bus_type + fromNote + '</div>' +
+                '<div class="trip-subline">' + UI.escapeHtml(depotShort) + ' - ' + UI.escapeHtml(t.bus_type || 'Ordinary') + UI.escapeHtml(fromNote) + '</div>' +
               '</div>' +
               '<span class="route-badge ' + badgeCls + '">' + UI.escapeHtml(t.variant_label) + '</span>' +
             '</button>' +
             '<div class="trip-via-panel">' +
               '<strong>Via:</strong> ' + UI.escapeHtml(t.via) +
-              '<div style="margin-top:4px;"><strong>Operator:</strong> ' + UI.escapeHtml(t.operator) + ' (' + t.days + ')</div>' +
+              '<div style="margin-top:4px;"><strong>Operator:</strong> ' + UI.escapeHtml(t.operator) + ' (' + UI.escapeHtml(t.days || 'All Days') + ')</div>' +
+              '<a href="' + UI.escapeHtml(timelineHref) + '" class="trip-timeline-link">View Stop-by-Stop ETA ' + UI.ICONS.chevronRight + '</a>' +
             '</div>' +
           '</div>';
         }).join('');
       }
 
       document.getElementById('scheduleList').addEventListener('click', function (e) {
+        if (e.target.closest('a')) return;
         const btn = e.target.closest('.trip-btn');
         if (!btn) return;
         const row = btn.closest('.trip-row');
@@ -142,20 +162,7 @@
           document.querySelectorAll('[data-dir]').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           currentDir = btn.dataset.dir;
-          if (config.last_verified_date) {
-        document.getElementById('lastVerifiedDate').textContent = config.last_verified_date;
-      }
-      renderSchedule();
-      window.HR10_DATA.syncRemoteSchedule(config, function () {
-        if (config.last_verified_date) {
-          document.getElementById('lastVerifiedDate').textContent = config.last_verified_date;
-        }
-        if (config.timetable_fetched_date) {
-          document.getElementById('dataFetchedDate').textContent = config.timetable_fetched_date;
-        }
-        renderSchedule();
-        UI.showToast('Schedule synced with latest timings');
-      });
+          renderSchedule();
         });
       });
 
@@ -168,7 +175,15 @@
         });
       });
 
+      syncDateLabels();
       renderSchedule();
+
+      // Sync remote schedule immediately on page load (not only on direction click)
+      DATA.syncRemoteSchedule(config, function () {
+        syncDateLabels();
+        renderSchedule();
+        UI.showToast('Schedule synced with latest timings');
+      });
     })();
   </script>
 </body>

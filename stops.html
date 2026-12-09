@@ -56,7 +56,6 @@
 
       if (!config) return;
 
-      // Parse optional URL params: ?dir=...&dep=HH:MM&variant=...
       const params = new URLSearchParams(window.location.search || '');
       const paramDir = params.get('dir');
       const paramDep = params.get('dep');
@@ -70,7 +69,8 @@
       let selectedTripMode = Boolean(validDir && validDep);
       let userOverrodeDir = Boolean(validDir);
       let currentDir = validDir || 'sonipat_to_khanpur';
-      let activeVariant = (paramVariant && (paramVariant === 'all' || paramVariant === 'via_sekhpura' || paramVariant === 'via_purkhas_direct'))
+      const validVariants = { all: true, via_sekhpura: true, via_purkhas_direct: true, via_bajana_purkhas: true };
+      let activeVariant = (paramVariant && validVariants[paramVariant])
         ? paramVariant
         : DATA.getSelectedVariant();
 
@@ -95,7 +95,6 @@
       }
 
       function renderStops() {
-        // Live Bus Priority: Auto-switch direction to active live bus unless user clicked a specific bus or manually switched
         if (!selectedTripMode && !userOverrodeDir) {
           const anyLive = LIVE.getAnyActiveLive();
           if (anyLive && anyLive.directionId !== currentDir) {
@@ -106,16 +105,19 @@
 
         const stops = ENGINE.getOrderedStops(config, currentDir, activeVariant);
         const info = ENGINE.getActiveAndNextTrip(config, currentDir, activeVariant);
-        const live = selectedTripMode ? null : LIVE.getActiveLive(currentDir);
+        const dirLives = selectedTripMode ? [] : LIVE.getActiveLives(currentDir);
+        const primaryLive = dirLives.length ? dirLives[0] : null;
         const chosenTrip = selectedTripMode ? findSelectedTrip() : null;
         const refTrip = chosenTrip || info.running || info.next;
         const depMin = refTrip ? ENGINE.timeToMinutes(refTrip.departure_time) : 0;
+        const favStopId = DATA.getFavoriteStop();
 
         const pageTitleEl = document.getElementById('stopsPageTitle');
         const headBarEl = document.getElementById('stopsHeadBar');
         const statusBar = document.getElementById('stopsLiveStatus');
 
         let liveIdx = -1;
+        let liveIndicesMap = {};
         let possibleIndices = {};
         let badgeMode = 'none';
 
@@ -140,21 +142,32 @@
               renderStops();
             });
           }
-        } else if (live) {
+        } else if (dirLives.length > 0) {
           badgeMode = 'live';
           pageTitleEl.textContent = 'Live Route Line';
-          if (live.stopId) liveIdx = stops.findIndex(function (s) { return s.id === live.stopId; });
-          if (liveIdx === -1 && Number.isFinite(live.km)) {
-            let bestDiff = Infinity;
-            stops.forEach(function (s, i) {
-              const d = Math.abs(ENGINE.getStopKm(s, currentDir) - live.km);
-              if (d < bestDiff) { bestDiff = d; liveIdx = i; }
-            });
-          }
-          headBarEl.textContent = 'LIVE • ' + (live.stop || 'HR10 Road');
+          dirLives.forEach(function (lv, lIdx) {
+            let idxFound = lv.stopId ? stops.findIndex(function (s) { return s.id === lv.stopId; }) : -1;
+            if (idxFound === -1 && Number.isFinite(lv.km)) {
+              let bestDiff = Infinity;
+              stops.forEach(function (s, i) {
+                const d = Math.abs(ENGINE.getStopKm(s, currentDir) - lv.km);
+                if (d < bestDiff) { bestDiff = d; idxFound = i; }
+              });
+            }
+            if (idxFound >= 0) {
+              liveIndicesMap[idxFound] = lv;
+              if (lIdx === 0) liveIdx = idxFound;
+            }
+          });
+
+          headBarEl.textContent = dirLives.length > 1
+            ? (dirLives.length + ' LIVE Buses')
+            : ('LIVE • ' + (primaryLive.stop || 'HR10 Road'));
           statusBar.className = 'wimt-status-strip live';
           statusBar.innerHTML =
-            '<span>Live near ' + UI.escapeHtml(live.stop || 'HR10 Road') + ' (' + (live.ageMin === 0 ? 'Just now' : live.ageMin + 'm ago') + ')</span>' +
+            '<span>' + (dirLives.length > 1
+              ? (dirLives.length + ' live buses active in this direction')
+              : ('Live near ' + UI.escapeHtml(primaryLive.stop || 'HR10 Road') + ' (' + (primaryLive.ageMin === 0 ? 'Just now' : primaryLive.ageMin + 'm ago') + ')')) + '</span>' +
             '<span class="wimt-live-tag">LIVE</span>';
         } else {
           pageTitleEl.textContent = 'Live Route Line';
@@ -170,7 +183,7 @@
             });
             statusBar.className = 'wimt-status-strip possible';
             statusBar.textContent = dirPossible.length === 1
-              ? ('No live GPS - 1 bus likely near ' + dirPossible[0].estStop.name)
+              ? ('No live GPS - 1 bus likely near ' + UI.formatStopName(dirPossible[0].estStop))
               : ('No live GPS - ' + dirPossible.length + ' buses possible on route');
           } else {
             statusBar.className = 'wimt-status-strip';
@@ -194,14 +207,15 @@
           let arrSubHtml = '';
           let depText = idx === stops.length - 1 ? 'End' : ENGINE.minutesToTime(schedDepMin);
 
-          if (badgeMode === 'live' && liveIdx >= 0) {
+          const liveHere = liveIndicesMap[idx];
+          if (badgeMode === 'live' && liveHere) {
+            rowCls += ' is-live';
+            arrTopText = 'LIVE';
+            arrSubHtml = '<span class="wimt-time-live">' + (liveHere.ageMin === 0 ? 'Now' : liveHere.ageMin + 'm ago') + '</span>';
+            depText = idx === stops.length - 1 ? 'End' : ENGINE.minutesToTime(nowMin + 1);
+          } else if (badgeMode === 'live' && liveIdx >= 0) {
             if (idx < liveIdx) {
               rowCls += ' is-passed';
-            } else if (idx === liveIdx) {
-              rowCls += ' is-live';
-              arrTopText = 'LIVE';
-              arrSubHtml = '<span class="wimt-time-live">' + (live.ageMin === 0 ? 'Now' : live.ageMin + 'm ago') + '</span>';
-              depText = idx === stops.length - 1 ? 'End' : ENGINE.minutesToTime(nowMin + 1);
             } else {
               const deltaMin = Math.max(1, offsetMin - liveAnchorOffset);
               const dynArrMin = nowMin + deltaMin;
@@ -218,12 +232,16 @@
 
           let railIcon = '<span class="wimt-stop-dot"></span>';
           let inlineLiveBadge = '';
-          if (badgeMode === 'live' && idx === liveIdx) {
+          if (badgeMode === 'live' && liveHere) {
             railIcon = '<div class="wimt-bus-badge" data-live-bus-badge="1"></div>';
             inlineLiveBadge = '<span class="wimt-live-tag">LIVE</span>';
           } else if (badgeMode === 'possible' && possibleIndices[idx]) {
             railIcon = '<span class="wimt-possible-circle" title="Possible bus area"></span>';
           }
+
+          const favBadge = (favStopId && stop.id === favStopId)
+            ? '<span class="fav-stop-tag">' + UI.escapeHtml(UI.t('myStop')) + '</span>'
+            : '';
 
           return '<div class="' + rowCls + '">' +
             '<div class="wimt-time-col">' +
@@ -233,8 +251,9 @@
             '<div class="wimt-rail-col"><span class="wimt-rail-line"></span>' + railIcon + '</div>' +
             '<div class="wimt-info-col">' +
               '<div class="wimt-info-main">' +
-                '<span class="wimt-stop-name">' + UI.escapeHtml(stop.name) + '</span>' +
+                '<span class="wimt-stop-name">' + UI.escapeHtml(UI.formatStopName(stop)) + '</span>' +
                 '<span class="wimt-stop-km">' + kmVal + ' km</span>' +
+                favBadge +
                 inlineLiveBadge +
               '</div>' +
               dirBtn +

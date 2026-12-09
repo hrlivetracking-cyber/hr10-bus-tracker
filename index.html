@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org https://unpkg.com https://cdn.jsdelivr.net; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10B981" />
   <title>HR10 Transit</title>
@@ -16,34 +16,32 @@
   <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
 
   <main class="app-shell">
-    <!-- Clean Balanced Top Header with Custom App Icon Asset -->
     <header class="top-bar">
       <div class="brand">
         <div class="brand-mark" id="brandIcon"></div>
         <div>
-          <div class="brand-title" style="display:flex;align-items:center;gap:6px;">HR10 Transit <span class="beta-chip">BETA <small>1.3</small></span></div>
-          <div class="brand-sub">Sonipat to Khanpur Kalan - 40 Daily Buses</div>
+          <div class="brand-title" style="display:flex;align-items:center;gap:6px;">HR10 Transit <span class="beta-chip">BETA <small>1.4</small></span></div>
+          <div class="brand-sub" id="brandSubText">Sonipat to Khanpur Kalan - 40 Daily Buses</div>
         </div>
       </div>
-      <a href="./about.html" class="icon-btn" id="infoBtn" aria-label="Policy and Information"></a>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="lang-toggle-btn" id="langToggleBtn" aria-label="Switch Language">हिं</button>
+        <a href="./about.html" class="icon-btn" id="infoBtn" aria-label="Settings, Policy and Information"></a>
+      </div>
     </header>
 
-    <!-- Symmetrical Mint Hero Card -->
+    <!-- Symmetrical Mint Hero Card with Integrated "My Stop" Selector -->
     <section class="hero-route-card">
       <div class="route-select-wrap">
-        <span class="select-lead-icon" id="selectBusIcon"></span>
-        <select id="variantSelect" aria-label="Filter Route">
-          <option value="all">All HR10 Buses (40 Daily)</option>
-          <option value="via_sekhpura">Via Sekhpura &amp; Purkash</option>
-          <option value="via_purkhas_direct">Direct Via Purkhas</option>
-        </select>
+        <span class="select-lead-icon" id="myStopStarIcon" style="color:#D97706;"></span>
+        <select id="myStopSelect" aria-label="Select your daily stop"></select>
         <span class="select-trail-icon" id="selectChevron"></span>
       </div>
 
       <div class="hero-timings-box">
         <a href="./stops.html?dir=sonipat_to_khanpur" class="hero-time-row" id="nextUpLink" aria-label="View timeline for next Sonipat to Khanpur bus">
           <div class="hero-time-meta">
-            <span>Next: Sonipat to Khanpur</span>
+            <span id="nextUpLabel">Next: Sonipat to Khanpur</span>
             <span class="hero-time-sub" id="nextUpVia">All Days</span>
           </div>
           <div class="hero-time-right">
@@ -53,7 +51,7 @@
         </a>
         <a href="./stops.html?dir=khanpur_to_sonipat" class="hero-time-row" id="nextDnLink" aria-label="View timeline for next Khanpur to Sonipat bus">
           <div class="hero-time-meta">
-            <span>Next: Khanpur to Sonipat</span>
+            <span id="nextDnLabel">Next: Khanpur to Sonipat</span>
             <span class="hero-time-sub" id="nextDnVia">All Days</span>
           </div>
           <div class="hero-time-right">
@@ -64,7 +62,7 @@
       </div>
     </section>
 
-    <a href="./timetable.html" class="btn btn-google-primary">View Full Bus Schedule (40)</a>
+    <a href="./timetable.html" class="btn btn-google-primary" id="viewScheduleBtn">View Full Bus Schedule (40)</a>
 
     <!-- 2-SLIDE HORIZONTAL SWIPE DECK: MAP <-> COMPACT WIMT MINI STEPS -->
     <div class="deck-scroller" id="homeDeck">
@@ -74,7 +72,7 @@
         <div class="map-bottom-fade"></div>
 
         <div class="map-top-row">
-          <span class="map-state-chip" id="mapTopStateChip">HR10 Main Road</span>
+          <span class="map-state-chip" id="mapTopStateChip">HR10 All Routes</span>
           <span class="map-km-chip" id="mapTripStats">34 km - 62m</span>
           <button type="button" class="map-bell-btn" id="updatesFab" aria-label="Quick Bus Updates" title="Quick Bus Updates">
             <span id="fabBellIcon"></span>
@@ -87,14 +85,13 @@
             <span class="status-dot" id="mapStatusDot"></span>
             <span id="mapStatusLabel">Nobody sharing live right now</span>
           </div>
-          <a href="./map.html" class="btn-white-pill">Tap to Track</a>
+          <a href="./map.html" class="btn-white-pill" id="tapToTrackBtn">Tap to Track</a>
         </div>
       </div>
 
-      <!-- Slide 2 (Swipe Left): Compact Mini Steps -->
       <div class="deck-slide mini-steps-card">
         <div class="mini-steps-head">
-          <div style="font-size:13.5px; font-weight:700; color:var(--navy);">Quick Route Steps</div>
+          <div style="font-size:13.5px; font-weight:700; color:var(--navy);" id="quickStepsTitle">Quick Route Steps</div>
           <div class="mini-dir-switch">
             <button type="button" class="mini-dir-btn active" data-mdir="sonipat_to_khanpur">Son-Khn</button>
             <button type="button" class="mini-dir-btn" data-mdir="khanpur_to_sonipat">Khn-Son</button>
@@ -103,7 +100,7 @@
         <div class="mini-steps-list" id="miniStepsList"></div>
         <div class="mini-steps-footer">
           <span style="font-size:11.5px; color:var(--text-secondary); font-weight:600;" id="miniStepsNote">Swipe right for Map</span>
-          <a href="./stops.html" class="btn-white-pill" style="color:var(--google-blue);">Full Line</a>
+          <a href="./stops.html" class="btn-white-pill" id="fullLineBtn" style="color:var(--google-blue);">Full Line</a>
         </div>
       </div>
     </div>
@@ -113,7 +110,6 @@
       <button type="button" class="deck-dot" data-go="1" aria-label="Quick steps view"></button>
     </div>
 
-    <!-- Full-Width Symmetrical "Inside this bus?" Card -->
     <section class="inside-bus-inline" id="insideBusCard">
       <div style="min-width:0;">
         <div class="inside-bus-label" id="insideBusLabel">Inside this bus?</div>
@@ -122,8 +118,6 @@
       <button type="button" class="toggle-switch" id="insideBusToggle" role="switch" aria-checked="false" aria-label="Inside this bus toggle"></button>
     </section>
   </main>
-
-
 
   <script src="./data/route-config.js"></script>
   <script src="./js/dataLoader.js"></script>
@@ -139,9 +133,8 @@
       const LIVE = window.HR10_LIVE;
       const config = DATA.getConfigSync();
 
-      // Load custom editable assets/ icons with automatic SVG fallback
       UI.renderBrandAsset(document.getElementById('brandIcon'), 'app', 'asset-app-img');
-      UI.renderBrandAsset(document.getElementById('selectBusIcon'), 'bus', 'asset-bus-img');
+      document.getElementById('myStopStarIcon').innerHTML = UI.ICONS.star;
       document.getElementById('infoBtn').innerHTML = UI.ICONS.shield;
       document.getElementById('selectChevron').innerHTML = UI.ICONS.chevronDown;
       document.getElementById('fabBellIcon').innerHTML = UI.ICONS.bell;
@@ -150,9 +143,9 @@
 
       if (!config) return;
 
-      const variantSelect = document.getElementById('variantSelect');
-      variantSelect.value = DATA.getSelectedVariant();
+      DATA.setSelectedVariant('all');
 
+      const myStopSelect = document.getElementById('myStopSelect');
       const deck = document.getElementById('homeDeck');
       const dots = document.querySelectorAll('.deck-dot');
       let miniDir = 'sonipat_to_khanpur';
@@ -165,31 +158,76 @@
         busMarkers = [];
       }
 
-      function renderNextTimings() {
-        const variant = variantSelect.value;
-        DATA.setSelectedVariant(variant);
+      function populateMyStopDropdown() {
+        const fav = DATA.getFavoriteStop();
+        const ordered = ENGINE.getOrderedStops(config, 'sonipat_to_khanpur', 'all');
+        const defaultTxt = UI.t('myStop') + ': ' + UI.t('pickStop');
+        myStopSelect.innerHTML = '<option value="">' + UI.escapeHtml(defaultTxt) + '</option>' +
+          ordered.map(function (s) {
+            return '<option value="' + UI.escapeHtml(s.id) + '"' + (s.id === fav ? ' selected' : '') + '>' +
+              UI.escapeHtml(UI.t('myStop') + ': ' + UI.formatStopName(s)) + '</option>';
+          }).join('');
+      }
 
-        const upInfo = ENGINE.getActiveAndNextTrip(config, 'sonipat_to_khanpur', variant);
-        const dnInfo = ENGINE.getActiveAndNextTrip(config, 'khanpur_to_sonipat', variant);
+      function applyLanguageLabels() {
+        const lang = DATA.getLanguage();
+        const totalTrips = (config.scheduled_trips || []).length;
+        document.getElementById('langToggleBtn').textContent = lang === 'hi' ? 'EN' : 'हिं';
+        document.getElementById('brandSubText').textContent = UI.t('dirUp') + ' - ' + totalTrips + ' Daily Buses';
+        document.getElementById('nextUpLabel').textContent = UI.t('nextUp');
+        document.getElementById('nextDnLabel').textContent = UI.t('nextDn');
+        document.getElementById('viewScheduleBtn').textContent = UI.t('viewSchedule') + ' (' + totalTrips + ')';
+        document.getElementById('tapToTrackBtn').textContent = UI.t('tapToTrack');
+        document.getElementById('quickStepsTitle').textContent = UI.t('quickSteps');
+        document.getElementById('fullLineBtn').textContent = UI.t('fullLine');
+        populateMyStopDropdown();
+      }
+
+      function renderNextTimings() {
+        const favId = DATA.getFavoriteStop();
+
+        if (favId) {
+          const upStop = ENGINE.getNextBusForStop(config, favId, 'sonipat_to_khanpur', 'all');
+          const dnStop = ENGINE.getNextBusForStop(config, favId, 'khanpur_to_sonipat', 'all');
+          if (upStop) {
+            const inTxt = upStop.isTomorrow ? UI.t('tomorrow') : (upStop.inMin === 0 ? 'Now' : 'in ' + upStop.inMin + ' min');
+            document.getElementById('nextUpTime').textContent = upStop.etaStr;
+            document.getElementById('nextUpVia').textContent = inTxt + ' • ' + upStop.trip.variant_label;
+            document.getElementById('nextUpLink').href =
+              './stops.html?dir=sonipat_to_khanpur&dep=' + encodeURIComponent(upStop.trip.departure_time) +
+              '&variant=' + encodeURIComponent(upStop.trip.variant_id || 'all');
+          }
+          if (dnStop) {
+            const inTxt = dnStop.isTomorrow ? UI.t('tomorrow') : (dnStop.inMin === 0 ? 'Now' : 'in ' + dnStop.inMin + ' min');
+            document.getElementById('nextDnTime').textContent = dnStop.etaStr;
+            document.getElementById('nextDnVia').textContent = inTxt + ' • ' + dnStop.trip.variant_label;
+            document.getElementById('nextDnLink').href =
+              './stops.html?dir=khanpur_to_sonipat&dep=' + encodeURIComponent(dnStop.trip.departure_time) +
+              '&variant=' + encodeURIComponent(dnStop.trip.variant_id || 'all');
+          }
+          return;
+        }
+
+        const upInfo = ENGINE.getActiveAndNextTrip(config, 'sonipat_to_khanpur', 'all');
+        const dnInfo = ENGINE.getActiveAndNextTrip(config, 'khanpur_to_sonipat', 'all');
 
         if (upInfo.next) {
           document.getElementById('nextUpTime').textContent = ENGINE.minutesToTime(ENGINE.timeToMinutes(upInfo.next.departure_time));
-          document.getElementById('nextUpVia').textContent = upInfo.next.variant_label + (upInfo.isTomorrow ? ' (Tomorrow)' : '');
+          document.getElementById('nextUpVia').textContent = upInfo.next.variant_label + (upInfo.isTomorrow ? ' (' + UI.t('tomorrow') + ')' : '');
           document.getElementById('nextUpLink').href =
             './stops.html?dir=sonipat_to_khanpur&dep=' + encodeURIComponent(upInfo.next.departure_time) +
-            '&variant=' + encodeURIComponent(upInfo.next.variant_id || variant);
+            '&variant=' + encodeURIComponent(upInfo.next.variant_id || 'all');
         }
         if (dnInfo.next) {
           document.getElementById('nextDnTime').textContent = ENGINE.minutesToTime(ENGINE.timeToMinutes(dnInfo.next.departure_time));
-          document.getElementById('nextDnVia').textContent = dnInfo.next.variant_label + (dnInfo.isTomorrow ? ' (Tomorrow)' : '');
+          document.getElementById('nextDnVia').textContent = dnInfo.next.variant_label + (dnInfo.isTomorrow ? ' (' + UI.t('tomorrow') + ')' : '');
           document.getElementById('nextDnLink').href =
             './stops.html?dir=khanpur_to_sonipat&dep=' + encodeURIComponent(dnInfo.next.departure_time) +
-            '&variant=' + encodeURIComponent(dnInfo.next.variant_id || variant);
+            '&variant=' + encodeURIComponent(dnInfo.next.variant_id || 'all');
         }
       }
 
       function renderMiniSteps() {
-        const variant = variantSelect.value;
         const anyLive = LIVE.getAnyActiveLive();
         if (anyLive && !userPickedMiniDir && miniDir !== anyLive.directionId) {
           miniDir = anyLive.directionId;
@@ -198,19 +236,24 @@
           });
         }
 
-        const stops = ENGINE.getOrderedStops(config, miniDir, variant);
-        const info = ENGINE.getActiveAndNextTrip(config, miniDir, variant);
-        const live = LIVE.getActiveLive(miniDir);
+        const stops = ENGINE.getOrderedStops(config, miniDir, 'all');
+        const info = ENGINE.getActiveAndNextTrip(config, miniDir, 'all');
+        const dirLives = LIVE.getActiveLives(miniDir);
+        const live = dirLives.length ? dirLives[0] : null;
         const refTrip = info.running || info.next;
         const depMin = refTrip ? ENGINE.timeToMinutes(refTrip.departure_time) : 0;
 
         let focusIdx = 0;
         let stateMode = 'idle';
+        let liveMap = {};
         let possibleMap = {};
-        if (live && live.stopId) {
-          const found = stops.findIndex(function (s) { return s.id === live.stopId; });
-          if (found !== -1) { focusIdx = found; stateMode = 'live'; }
-        } else if (info.runningTrips && info.runningTrips.length > 0) {
+        if (dirLives.length > 0) {
+          dirLives.forEach(function (lv) {
+            const found = lv.stopId ? stops.findIndex(function (s) { return s.id === lv.stopId; }) : -1;
+            if (found !== -1) { liveMap[found] = true; focusIdx = found; stateMode = 'live'; }
+          });
+        }
+        if (stateMode !== 'live' && info.runningTrips && info.runningTrips.length > 0) {
           info.runningTrips.forEach(function (rt) {
             let bestI = 0;
             let bestDiff = Infinity;
@@ -233,7 +276,9 @@
 
         document.getElementById('miniStepsNote').textContent =
           stateMode === 'live'
-            ? ('LIVE near ' + (live.stop || 'HR10') + (live.ageMin === 0 ? ' • Just now' : ' • ' + live.ageMin + 'm ago'))
+            ? (dirLives.length > 1
+              ? (dirLives.length + ' LIVE buses on route')
+              : ('LIVE near ' + (live.stop || 'HR10') + (live.ageMin === 0 ? ' • Just now' : ' • ' + live.ageMin + 'm ago')))
             : (stateMode === 'possible'
               ? (info.runningTrips.length === 1 ? '1 scheduled bus en route' : info.runningTrips.length + ' scheduled buses possible')
               : 'Next bus ' + ENGINE.minutesToTime(depMin));
@@ -243,27 +288,30 @@
           const stopOff = ENGINE.getStopEtaOffset(stop, miniDir);
           let timeStr = ENGINE.minutesToTime(depMin + stopOff);
           if (stateMode === 'live') {
-            if (realIdx === focusIdx) {
+            if (liveMap[realIdx]) {
               timeStr = 'LIVE';
             } else if (realIdx > focusIdx) {
               timeStr = ENGINE.minutesToTime(nowMin + Math.max(1, stopOff - liveAnchorOffset));
             }
           }
-          const dotCls = (stateMode === 'live' && realIdx === focusIdx)
+          const dotCls = (stateMode === 'live' && liveMap[realIdx])
             ? 'live-here'
             : ((stateMode === 'possible' && possibleMap[realIdx]) ? 'possible-here' : '');
 
           return '<div class="mini-step-row">' +
             '<span class="mini-step-time"' + (timeStr === 'LIVE' ? ' style="color:#059669;"' : '') + '>' + timeStr + '</span>' +
             '<div class="mini-step-rail"><span class="mini-step-line"></span><span class="mini-step-dot ' + dotCls + '"></span></div>' +
-            '<div class="mini-step-name"><span>' + UI.escapeHtml(stop.name) + '</span><span class="mini-step-km">' + UI.escapeHtml(ENGINE.getStopKm(stop, miniDir)) + ' km</span></div>' +
+            '<div class="mini-step-name"><span>' + UI.escapeHtml(UI.formatStopName(stop)) + '</span><span class="mini-step-km">' + UI.escapeHtml(ENGINE.getStopKm(stop, miniDir)) + ' km</span></div>' +
           '</div>';
         }).join('');
       }
 
       function updateMapGlowAndMarkers() {
-        const activeLive = LIVE.getAnyActiveLive();
-        const possibleList = ENGINE.getPossibilityBuses(config, variantSelect.value);
+        const allLives = LIVE.getAllActiveLives();
+        const liveDirs = {};
+        allLives.forEach(function (lv) { liveDirs[lv.directionId] = true; });
+        const possibleList = ENGINE.getPossibilityBuses(config, 'all');
+        const remainingPossible = possibleList.filter(function (p) { return !liveDirs[p.directionId]; });
         const mapAlerts = LIVE.getMapVisibleAlerts();
 
         document.getElementById('updatesFab').classList.toggle('has-fresh', mapAlerts.length > 0);
@@ -280,18 +328,25 @@
         dot.classList.remove('live', 'possible');
         clearBusMarkers();
 
-        if (activeLive) {
+        if (allLives.length > 0) {
           card.classList.add('state-live');
           dot.classList.add('live');
-          topChip.textContent = 'Live Bus Active';
-          label.textContent = 'Live near ' + (activeLive.stop || 'HR10 Road') + (activeLive.ageMin ? ' (' + activeLive.ageMin + 'm ago)' : '');
+          const primary = allLives[0];
+          topChip.textContent = allLives.length === 1 ? 'Live Bus Active' : (allLives.length + ' Live Buses Active');
+          label.textContent = allLives.length === 1
+            ? ('Live near ' + (primary.stop || 'HR10 Road') + (primary.ageMin ? ' (' + primary.ageMin + 'm ago)' : ''))
+            : (allLives.length + ' buses sharing live GPS on HR10');
 
-          if (homeMap && window.maplibregl && typeof activeLive.lat === 'number' && typeof activeLive.lng === 'number') {
-            busMarkers.push(
-              new window.maplibregl.Marker({ element: UI.createBusOrbElement('live'), anchor: 'center' })
-                .setLngLat([activeLive.lng, activeLive.lat])
-                .addTo(homeMap)
-            );
+          if (homeMap && window.maplibregl) {
+            allLives.forEach(function (lv) {
+              if (typeof lv.lat === 'number' && typeof lv.lng === 'number') {
+                busMarkers.push(
+                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('live'), anchor: 'center' })
+                    .setLngLat([lv.lng, lv.lat])
+                    .addTo(homeMap)
+                );
+              }
+            });
           }
         } else if (possibleList.length > 0) {
           card.classList.add('state-possible');
@@ -300,28 +355,28 @@
             ? '1 Bus Possible'
             : (possibleList.length + ' Buses Possible');
           label.textContent = possibleList.length === 1
-            ? ('No live GPS - Likely near ' + possibleList[0].estStop.name)
+            ? ('No live GPS - Likely near ' + UI.formatStopName(possibleList[0].estStop))
             : ('No live GPS - ' + possibleList.length + ' buses possible on route');
-
-          if (homeMap && window.maplibregl && homeMap.hr10GetRoadCoords) {
-            const roadCoords = homeMap.hr10GetRoadCoords();
-            possibleList.forEach(function (item) {
-              const pt = window.HR10_GEOGUARD.interpolateAlongPolyline(roadCoords, item.mapRatio);
-              if (pt) {
-                const heading = item.directionId === 'sonipat_to_khanpur'
-                  ? pt.bearingDeg
-                  : (pt.bearingDeg + 180) % 360;
-                busMarkers.push(
-                  new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible', heading), anchor: 'center' })
-                    .setLngLat([pt.lng, pt.lat])
-                    .addTo(homeMap)
-                );
-              }
-            });
-          }
         } else {
-          topChip.textContent = 'HR10 Main Road';
-          label.textContent = 'Nobody sharing live right now';
+          topChip.textContent = 'HR10 All Routes';
+          label.textContent = UI.t('noLive');
+        }
+
+        if (remainingPossible.length > 0 && homeMap && window.maplibregl && homeMap.hr10GetRoadCoords) {
+          remainingPossible.forEach(function (item) {
+            const roadCoords = homeMap.hr10GetRoadCoords(item.trip && item.trip.variant_id);
+            const pt = window.HR10_GEOGUARD.interpolateAlongPolyline(roadCoords, item.mapRatio);
+            if (pt) {
+              const heading = item.directionId === 'sonipat_to_khanpur'
+                ? pt.bearingDeg
+                : (pt.bearingDeg + 180) % 360;
+              busMarkers.push(
+                new window.maplibregl.Marker({ element: UI.createBusOrbElement('possible', heading), anchor: 'center' })
+                  .setLngLat([pt.lng, pt.lat])
+                  .addTo(homeMap)
+              );
+            }
+          });
         }
         renderMiniSteps();
       }
@@ -345,20 +400,39 @@
             sub.textContent = 'Detecting bus direction...';
           } else {
             title.textContent = 'Sharing Live GPS';
-            sub.textContent = (st.detectedDir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat') +
+            sub.textContent = (st.detectedDir === 'sonipat_to_khanpur' ? UI.t('dirUp') : UI.t('dirDn')) +
               (st.nearestStop ? ' - ' + st.nearestStop : '');
           }
         } else {
           card.classList.remove('active');
           toggle.classList.remove('on');
           toggle.setAttribute('aria-checked', 'false');
-          title.textContent = 'Inside this bus?';
-          sub.textContent = 'Auto-checks main road & direction';
+          title.textContent = UI.t('insideBus');
+          sub.textContent = UI.t('insideSub');
         }
       }
 
-      // Attach Minimised Bell Bottom-Sheet
       UI.attachBellMiniSheet(document.getElementById('updatesFab'), config, updateMapGlowAndMarkers);
+
+      document.getElementById('langToggleBtn').addEventListener('click', function () {
+        const next = DATA.getLanguage() === 'hi' ? 'en' : 'hi';
+        DATA.setLanguage(next);
+        applyLanguageLabels();
+        renderNextTimings();
+        updateMapGlowAndMarkers();
+        syncInsideToggle();
+        UI.showToast(next === 'hi' ? 'भाषा: हिंदी' : 'Language: English');
+      });
+
+      myStopSelect.addEventListener('change', function () {
+        DATA.setFavoriteStop(myStopSelect.value);
+        renderNextTimings();
+        if (myStopSelect.value) {
+          UI.showToast('Pinned ' + myStopSelect.options[myStopSelect.selectedIndex].text);
+        } else {
+          UI.showToast('Showing default stand timings');
+        }
+      });
 
       dots.forEach(function (d) {
         d.addEventListener('click', function () {
@@ -383,13 +457,6 @@
           miniDir = b.dataset.mdir;
           renderMiniSteps();
         });
-      });
-
-      variantSelect.addEventListener('change', function () {
-        renderNextTimings();
-        updateMapGlowAndMarkers();
-        if (homeMap && homeMap.hr10SetVariant) homeMap.hr10SetVariant(variantSelect.value);
-        UI.showToast('Showing ' + variantSelect.options[variantSelect.selectedIndex].text);
       });
 
       document.getElementById('mapPreviewCard').addEventListener('click', function (e) {
@@ -424,6 +491,7 @@
         LIVE.startSmartBusBroadcast(config, broadcastCallbacks);
       });
 
+      applyLanguageLabels();
       renderNextTimings();
       renderMiniSteps();
       syncInsideToggle();
@@ -431,6 +499,7 @@
       UI.maybePromptNotificationsOnStart();
       UI.checkForAppUpdate(config);
       DATA.syncRemoteSchedule(config, function () {
+        applyLanguageLabels();
         renderNextTimings();
         renderMiniSteps();
       });
@@ -447,7 +516,7 @@
       });
 
       UI.createVerifiedRoadMap('homeMap', config, {
-        variantId: variantSelect.value,
+        variantId: 'all',
         interactive: false,
         fitPadding: { top: 48, bottom: 70, left: 26, right: 26 },
         onRouteReady: function () { updateMapGlowAndMarkers(); },
