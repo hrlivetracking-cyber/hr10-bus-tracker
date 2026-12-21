@@ -9,9 +9,10 @@
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="stylesheet" href="./css/theme.css" />
   <link rel="stylesheet" href="./css/components.css" />
+  <script>(function(){try{var t=localStorage.getItem('hr10_theme_v1')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('hr10_disclaimer_dismissed_v1')==='1')document.documentElement.classList.add('disclaimer-hidden');}catch(e){}})();</script>
 </head>
 <body style="padding-bottom: 24px;">
-  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+  <div class="disclaimer-strip"><span>Unofficial Community App - Not affiliated with Haryana Roadways</span><button type="button" class="disclaimer-close-btn" aria-label="Dismiss notice">&times;</button></div>
 
   <main class="app-shell">
     <header class="top-bar">
@@ -48,6 +49,14 @@
 
       <div class="settings-row">
         <div style="min-width:0;">
+          <div class="settings-label">Dark Mode</div>
+          <div class="settings-sub">Switch between System, Dark, and Light appearance.</div>
+        </div>
+        <button type="button" class="lang-toggle-btn" id="settingsThemeBtn">System</button>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
           <div class="settings-label">App Language</div>
           <div class="settings-sub">Switch stop names &amp; home labels between English and Hindi.</div>
         </div>
@@ -56,7 +65,23 @@
 
       <div class="settings-row">
         <div style="min-width:0;">
-          <div class="settings-label">App Version (v1.4.0-beta)</div>
+          <div class="settings-label">Quick App Guide</div>
+          <div class="settings-sub">View the 3-step introduction to HR10 Transit again.</div>
+        </div>
+        <button type="button" class="btn-white-pill" id="replayGuideBtn">View Guide</button>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">Report a Bug</div>
+          <div class="settings-sub">Found an issue? Write and send it to hrlivetracking@gmail.com.</div>
+        </div>
+        <button type="button" class="btn-white-pill" id="openBugReportBtn" style="color:var(--google-blue);">Report</button>
+      </div>
+
+      <div class="settings-row">
+        <div style="min-width:0;">
+          <div class="settings-label">App Version (v1.5.0-beta)</div>
           <div class="settings-sub">Check GitHub Releases for the latest HR10 Transit APK.</div>
         </div>
         <button type="button" class="btn-white-pill" id="checkUpdateBtn" style="color:var(--google-blue);">Check Now</button>
@@ -64,7 +89,7 @@
     </section>
 
     <section class="card">
-      <span class="section-pill">HR10 Transit v1.4 Beta • Non-Affiliation Disclaimer</span>
+      <span class="section-pill">HR10 Transit v1.5 Beta • Non-Affiliation Disclaimer</span>
       <p style="font-size:13px; color:var(--text-secondary); line-height:1.6;">
         <strong>HR10 Transit</strong> is an independent, free, non-commercial, open-source community project built for daily commuters on the Sonipat to Khanpur Kalan (HR10) corridor. It is <strong>not affiliated with, endorsed by, or officially connected to Haryana Roadways (HARTRANS)</strong> or any government department.
       </p>
@@ -123,6 +148,31 @@
     <a href="./index.html" class="btn btn-navy">Back to Home</a>
   </main>
 
+  <!-- Bug Report Modal -->
+  <div class="perm-modal-backdrop" id="bugReportBackdrop">
+    <div class="perm-modal-card" role="dialog" aria-modal="true" aria-labelledby="bugReportTitle">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+        <div class="perm-modal-title" id="bugReportTitle" style="margin-bottom:0;">Report a Bug</div>
+        <button type="button" class="icon-btn" id="closeBugModalBtn" style="width:32px; height:32px;" aria-label="Close">&times;</button>
+      </div>
+      <div class="perm-modal-desc" style="margin-bottom:12px;">
+        Describe what went wrong. Your message will open in your email app addressed to <strong>hrlivetracking@gmail.com</strong>.
+      </div>
+      <select id="bugCategorySelect" class="bug-field" aria-label="Issue category">
+        <option value="Live Map / GPS">Live Map / GPS</option>
+        <option value="Bus Timetable / ETA">Bus Timetable / ETA</option>
+        <option value="Route / Stops">Route / Stops</option>
+        <option value="App Crash / UI">App Crash / UI</option>
+        <option value="Other">Other</option>
+      </select>
+      <textarea id="bugDetailsInput" class="bug-field bug-textarea" rows="4" maxlength="1000" placeholder="Write bug details here (e.g. which screen, what happened)..."></textarea>
+      <div class="perm-modal-actions" style="margin-top:12px;">
+        <button type="button" class="perm-btn-secondary" id="copyBugEmailBtn">Copy Email</button>
+        <button type="button" class="perm-btn-primary" id="sendBugEmailBtn">Send Email</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./data/route-config.js"></script>
   <script src="./js/dataLoader.js"></script>
   <script src="./js/busEngine.js"></script>
@@ -141,6 +191,7 @@
       const dailyToggle = document.getElementById('dailyAutoToggle');
       const favSelect = document.getElementById('settingsFavStop');
       const alertToggle = document.getElementById('arrivalAlertToggle');
+      const themeBtn = document.getElementById('settingsThemeBtn');
       const langBtn = document.getElementById('settingsLangBtn');
       const checkUpdBtn = document.getElementById('checkUpdateBtn');
 
@@ -152,6 +203,9 @@
         const alertOn = DATA.isArrivalAlertEnabled();
         alertToggle.classList.toggle('on', alertOn);
         alertToggle.setAttribute('aria-checked', String(alertOn));
+
+        const th = DATA.getTheme();
+        themeBtn.textContent = th === 'dark' ? 'Dark' : (th === 'light' ? 'Light' : 'System');
 
         const lang = DATA.getLanguage();
         langBtn.textContent = lang === 'hi' ? 'हिंदी' : 'English';
@@ -200,11 +254,75 @@
         UI.showToast(next ? 'Bus arrival alert enabled' : 'Bus arrival alert turned off');
       });
 
+      themeBtn.addEventListener('click', function () {
+        const cur = DATA.getTheme();
+        const next = cur === 'system' ? 'dark' : (cur === 'dark' ? 'light' : 'system');
+        DATA.setTheme(next);
+        UI.applyTheme(next);
+        syncSettingsUI();
+        UI.showToast('Theme: ' + (next === 'dark' ? 'Dark' : (next === 'light' ? 'Light' : 'System')));
+      });
+
       langBtn.addEventListener('click', function () {
         const next = DATA.getLanguage() === 'hi' ? 'en' : 'hi';
         DATA.setLanguage(next);
         syncSettingsUI();
         UI.showToast(next === 'hi' ? 'भाषा: हिंदी' : 'Language: English');
+      });
+
+      document.getElementById('replayGuideBtn').addEventListener('click', function () {
+        UI.maybeShowOnboardingGuide(null, true);
+      });
+
+      const bugBackdrop = document.getElementById('bugReportBackdrop');
+      const bugCategory = document.getElementById('bugCategorySelect');
+      const bugDetails = document.getElementById('bugDetailsInput');
+
+      function openBugModal() {
+        bugBackdrop.classList.add('open');
+        setTimeout(function () { try { bugDetails.focus(); } catch (e) {} }, 180);
+      }
+      function closeBugModal() {
+        bugBackdrop.classList.remove('open');
+      }
+
+      document.getElementById('openBugReportBtn').addEventListener('click', openBugModal);
+      document.getElementById('closeBugModalBtn').addEventListener('click', closeBugModal);
+      bugBackdrop.addEventListener('click', function (e) {
+        if (e.target === bugBackdrop) closeBugModal();
+      });
+
+      document.getElementById('copyBugEmailBtn').addEventListener('click', async function () {
+        const email = 'hrlivetracking@gmail.com';
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(email);
+            UI.showToast('Copied: ' + email);
+            return;
+          }
+        } catch (e) {}
+        UI.showToast(email);
+      });
+
+      document.getElementById('sendBugEmailBtn').addEventListener('click', function () {
+        const details = (bugDetails.value || '').trim();
+        if (details.length < 5) {
+          UI.showToast('Please write a short description of the bug');
+          bugDetails.focus();
+          return;
+        }
+        const cat = bugCategory.value || 'General';
+        const ver = (config && config.app_version) || '1.5.0-beta';
+        const platform = LIVE.isNativeApk() ? 'Android APK' : 'Web/PWA';
+        const subject = '[HR10 Transit v' + ver + '] Bug Report: ' + cat;
+        const body = 'Category: ' + cat + '\n' +
+          'App Version: v' + ver + ' (' + platform + ')\n\n' +
+          'Bug Details:\n' + details;
+        const mailtoUrl = 'mailto:hrlivetracking@gmail.com?subject=' +
+          encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+        closeBugModal();
+        bugDetails.value = '';
+        window.location.href = mailtoUrl;
       });
 
       checkUpdBtn.addEventListener('click', function () {

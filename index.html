@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org https://unpkg.com https://cdn.jsdelivr.net; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' https://hr10-api.hrlivetracking.workers.dev https://tiles.openfreemap.org https://*.openfreemap.org https://router.project-osrm.org https://unpkg.com https://cdn.jsdelivr.net; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'self';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#10B981" />
   <title>HR10 Transit</title>
@@ -11,16 +11,17 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./css/theme.css" />
   <link rel="stylesheet" href="./css/components.css" />
+  <script>(function(){try{var t=localStorage.getItem('hr10_theme_v1')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('hr10_disclaimer_dismissed_v1')==='1')document.documentElement.classList.add('disclaimer-hidden');}catch(e){}})();</script>
 </head>
 <body>
-  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+  <div class="disclaimer-strip"><span>Unofficial Community App - Not affiliated with Haryana Roadways</span><button type="button" class="disclaimer-close-btn" aria-label="Dismiss notice">&times;</button></div>
 
   <main class="app-shell">
     <header class="top-bar">
       <div class="brand">
         <div class="brand-mark" id="brandIcon"></div>
         <div>
-          <div class="brand-title" style="display:flex;align-items:center;gap:6px;">HR10 Transit <span class="beta-chip">BETA <small>1.4</small></span></div>
+          <div class="brand-title" style="display:flex;align-items:center;gap:6px;">HR10 Transit <span class="beta-chip">BETA <small>1.5</small></span></div>
           <div class="brand-sub" id="brandSubText">Sonipat to Khanpur Kalan - 40 Daily Buses</div>
         </div>
       </div>
@@ -196,6 +197,10 @@
             document.getElementById('nextUpLink').href =
               './stops.html?dir=sonipat_to_khanpur&dep=' + encodeURIComponent(upStop.trip.departure_time) +
               '&variant=' + encodeURIComponent(upStop.trip.variant_id || 'all');
+          } else {
+            document.getElementById('nextUpTime').textContent = '--:--';
+            document.getElementById('nextUpVia').textContent = 'No direct bus scheduled';
+            document.getElementById('nextUpLink').href = './stops.html?dir=sonipat_to_khanpur';
           }
           if (dnStop) {
             const inTxt = dnStop.isTomorrow ? UI.t('tomorrow') : (dnStop.inMin === 0 ? 'Now' : 'in ' + dnStop.inMin + ' min');
@@ -204,6 +209,10 @@
             document.getElementById('nextDnLink').href =
               './stops.html?dir=khanpur_to_sonipat&dep=' + encodeURIComponent(dnStop.trip.departure_time) +
               '&variant=' + encodeURIComponent(dnStop.trip.variant_id || 'all');
+          } else {
+            document.getElementById('nextDnTime').textContent = '--:--';
+            document.getElementById('nextDnVia').textContent = 'No direct bus scheduled';
+            document.getElementById('nextDnLink').href = './stops.html?dir=khanpur_to_sonipat';
           }
           return;
         }
@@ -496,7 +505,7 @@
       renderMiniSteps();
       syncInsideToggle();
       LIVE.resumeBroadcastIfActive(config, broadcastCallbacks);
-      UI.maybePromptNotificationsOnStart();
+      UI.maybeShowOnboardingGuide(function () { UI.maybePromptNotificationsOnStart(); });
       UI.checkForAppUpdate(config);
       DATA.syncRemoteSchedule(config, function () {
         applyLanguageLabels();

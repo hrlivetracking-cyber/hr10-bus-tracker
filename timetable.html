@@ -9,9 +9,10 @@
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="stylesheet" href="./css/theme.css" />
   <link rel="stylesheet" href="./css/components.css" />
+  <script>(function(){try{var t=localStorage.getItem('hr10_theme_v1')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('hr10_disclaimer_dismissed_v1')==='1')document.documentElement.classList.add('disclaimer-hidden');}catch(e){}})();</script>
 </head>
 <body style="padding-bottom: 24px;">
-  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+  <div class="disclaimer-strip"><span>Unofficial Community App - Not affiliated with Haryana Roadways</span><button type="button" class="disclaimer-close-btn" aria-label="Dismiss notice">&times;</button></div>
 
   <main class="app-shell">
     <header class="top-bar">
@@ -45,6 +46,11 @@
       <button type="button" class="seg-btn" data-slot="afternoon">Afternoon+</button>
     </div>
 
+    <div class="search-filter-wrap">
+      <span class="search-filter-icon" id="ttSearchIcon"></span>
+      <input type="search" id="ttSearchInput" class="search-filter-input" placeholder="Search village or route (e.g. Udesipur, Ganaur, Barwasni)..." autocomplete="off" aria-label="Search village or route" />
+    </div>
+
     <section class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <span class="section-pill" style="margin-bottom:0;" id="listHeadingPill">20 Buses</span>
@@ -72,6 +78,7 @@
 
       document.getElementById('backIcon').innerHTML = UI.ICONS.back;
       document.getElementById('infoBtn').innerHTML = UI.ICONS.shield;
+      document.getElementById('ttSearchIcon').innerHTML = UI.ICONS.search;
       document.getElementById('todayDate').textContent =
         new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
 
@@ -79,6 +86,7 @@
 
       let currentDir = 'sonipat_to_khanpur';
       let currentSlot = 'all';
+      let searchQuery = '';
 
       function syncDateLabels() {
         if (config.timetable_fetched_date) {
@@ -97,10 +105,15 @@
         const allDirTrips = ENGINE.getTripsByDirection(config, currentDir, 'all');
         const activeInfo = ENGINE.getActiveAndNextTrip(config, currentDir, 'all');
 
+        const q = searchQuery.trim().toLowerCase();
         const filtered = allDirTrips.filter(function (t) {
           const mins = ENGINE.timeToMinutes(t.departure_time);
-          if (currentSlot === 'morning') return mins < 12 * 60;
-          if (currentSlot === 'afternoon') return mins >= 12 * 60;
+          if (currentSlot === 'morning' && mins >= 12 * 60) return false;
+          if (currentSlot === 'afternoon' && mins < 12 * 60) return false;
+          if (q) {
+            const hay = (String(t.via || '') + ' ' + String(t.variant_label || '') + ' ' + String(t.departure_time || '') + ' ' + String(t.operator || '')).toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
           return true;
         });
 
@@ -174,6 +187,14 @@
           renderSchedule();
         });
       });
+
+      const searchInput = document.getElementById('ttSearchInput');
+      if (searchInput) {
+        searchInput.addEventListener('input', function () {
+          searchQuery = searchInput.value || '';
+          renderSchedule();
+        });
+      }
 
       syncDateLabels();
       renderSchedule();

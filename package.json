@@ -1,6 +1,6 @@
 {
   "name": "hr10-transit",
-  "version": "1.4.0-beta",
+  "version": "1.5.0-beta",
   "private": true,
   "description": "Community bus tracker for Sonipat to Khanpur Kalan (HR10)",
   "dependencies": {

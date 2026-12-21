@@ -1,4 +1,4 @@
-# HR10 Transit (Beta v1.2 - Native Background GPS Ready)
+# HR10 Transit (Beta v1.5.0 - Native Background GPS Ready)
 
 Unofficial, open-source, zero-login community bus timetable and live corridor tracker for daily commuters between **Sonipat** and **Khanpur Kalan** (HR10 Purkhas corridor, Haryana).
 

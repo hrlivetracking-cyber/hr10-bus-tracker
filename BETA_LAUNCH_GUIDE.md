@@ -1,6 +1,6 @@
-# HR10 Transit - Beta v1.2 APK Launch Guide
+# HR10 Transit - Beta v1.5.0 APK Launch Guide
 
-## What's Upgraded in Beta v1.2
+## What's Upgraded in Beta v1.5.0
 - **Trust-First Progressive Permissions:**
   1. **App Open (Home):** Asks ONLY for **Notification** permission via a clean prompt (zero location popups on startup).
   2. **Map Screen:** Requests foreground **Location** permission only when the user opens the Map or taps My Location.
@@ -11,7 +11,7 @@
 ## Steps to Build Your Upgraded APK
 1. Upload/replace the files from this folder into your GitHub repository (`hr10-bus-tracker`, `main` branch).
 2. Open GitHub **Actions** -> **Build HR10 Beta Android APK** -> **Run workflow**.
-3. Wait ~3-4 minutes for the green check and download **`HR10-Transit-Beta-v1.2-APK`** from Artifacts.
+3. Wait ~3-4 minutes for the green check and download **`HR10-Transit-Beta-v1.5.0-APK`** from Artifacts.
 4. Install on your Android phone and verify:
    - First open asks ONLY for Notification permission (no location prompt).
    - Opening Map asks for Location permission and shows your blue dot.

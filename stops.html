@@ -9,14 +9,18 @@
   <link rel="icon" type="image/png" href="./assets/app-icon.png" />
   <link rel="stylesheet" href="./css/theme.css" />
   <link rel="stylesheet" href="./css/components.css" />
+  <script>(function(){try{var t=localStorage.getItem('hr10_theme_v1')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.setAttribute('data-theme','dark');if(localStorage.getItem('hr10_disclaimer_dismissed_v1')==='1')document.documentElement.classList.add('disclaimer-hidden');}catch(e){}})();</script>
 </head>
 <body style="padding-bottom: 10px;">
-  <div class="disclaimer-strip">Unofficial Community App - Not affiliated with Haryana Roadways</div>
+  <div class="disclaimer-strip"><span>Unofficial Community App - Not affiliated with Haryana Roadways</span><button type="button" class="disclaimer-close-btn" aria-label="Dismiss notice">&times;</button></div>
 
   <main class="app-shell stops-page-shell">
     <header class="top-bar">
       <a href="./index.html" class="back-link"><span id="backIcon"></span> <span id="stopsPageTitle">Live Route Line</span></a>
-      <a href="./map.html" class="icon-btn" id="mapBtn" aria-label="Open Map"></a>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="icon-btn" id="shareEtaBtn" aria-label="Share Bus ETA" title="Share Bus ETA"></button>
+        <a href="./map.html" class="icon-btn" id="mapBtn" aria-label="Open Map"></a>
+      </div>
     </header>
 
     <div class="segmented">
@@ -53,6 +57,7 @@
 
       document.getElementById('backIcon').innerHTML = UI.ICONS.back;
       document.getElementById('mapBtn').innerHTML = UI.ICONS.map;
+      document.getElementById('shareEtaBtn').innerHTML = UI.ICONS.share;
 
       if (!config) return;
 
@@ -69,7 +74,7 @@
       let selectedTripMode = Boolean(validDir && validDep);
       let userOverrodeDir = Boolean(validDir);
       let currentDir = validDir || 'sonipat_to_khanpur';
-      const validVariants = { all: true, via_sekhpura: true, via_purkhas_direct: true, via_bajana_purkhas: true };
+      const validVariants = { all: true, via_sekhpura: true, via_purkhas_direct: true, via_bajana_purkhas: true, via_barwasni: true, via_juan_rolad: true, via_ganaur: true };
       let activeVariant = (paramVariant && validVariants[paramVariant])
         ? paramVariant
         : DATA.getSelectedVariant();
@@ -103,11 +108,41 @@
         }
         syncDirButtons();
 
-        const stops = ENGINE.getOrderedStops(config, currentDir, activeVariant);
+        const altOnlyVariants = { via_barwasni: true, via_juan_rolad: true, via_ganaur: true };
+        const chosenTrip = selectedTripMode ? findSelectedTrip() : null;
+        let stops = ENGINE.getOrderedStops(config, currentDir, activeVariant);
+        if (selectedTripMode && chosenTrip && altOnlyVariants[chosenTrip.variant_id] && chosenTrip.via) {
+          const viaNames = chosenTrip.via.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+          const startLabel = currentDir === 'sonipat_to_khanpur' ? 'Sonipat Bus Stand' : 'Khanpur Kalan';
+          const endLabel = currentDir === 'sonipat_to_khanpur' ? 'Khanpur Kalan' : 'Sonipat Bus Stand';
+          const startKey = currentDir === 'sonipat_to_khanpur' ? 'sonipat' : 'khanpur';
+          const endKey = currentDir === 'sonipat_to_khanpur' ? 'khanpur' : 'sonipat';
+          const cleanedVia = viaNames.filter(function (nm, i) {
+            const low = nm.toLowerCase();
+            if (i === 0 && low.indexOf(startKey) !== -1) return false;
+            if (i === viaNames.length - 1 && low.indexOf(endKey) !== -1) return false;
+            return true;
+          });
+          const fullNames = [startLabel].concat(cleanedVia).concat([endLabel]);
+          const totalDur = (config.route_stats && config.route_stats.approx_bus_duration_min) || 62;
+          const totalDist = (config.route_stats && config.route_stats.approx_distance_km) || 34;
+          stops = fullNames.map(function (nm, idx) {
+            const frac = fullNames.length > 1 ? idx / (fullNames.length - 1) : 0;
+            const etaOff = Math.round(frac * totalDur);
+            const kmOff = Number((frac * totalDist).toFixed(1));
+            return {
+              id: 'via_' + idx,
+              name: nm,
+              km_from_sonipat: currentDir === 'sonipat_to_khanpur' ? kmOff : Number((totalDist - kmOff).toFixed(1)),
+              km_from_khanpur: currentDir === 'khanpur_to_sonipat' ? kmOff : Number((totalDist - kmOff).toFixed(1)),
+              eta_offset_from_sonipat_min: currentDir === 'sonipat_to_khanpur' ? etaOff : (totalDur - etaOff),
+              eta_offset_from_khanpur_min: currentDir === 'khanpur_to_sonipat' ? etaOff : (totalDur - etaOff)
+            };
+          });
+        }
         const info = ENGINE.getActiveAndNextTrip(config, currentDir, activeVariant);
         const dirLives = selectedTripMode ? [] : LIVE.getActiveLives(currentDir);
         const primaryLive = dirLives.length ? dirLives[0] : null;
-        const chosenTrip = selectedTripMode ? findSelectedTrip() : null;
         const refTrip = chosenTrip || info.running || info.next;
         const depMin = refTrip ? ENGINE.timeToMinutes(refTrip.departure_time) : 0;
         const favStopId = DATA.getFavoriteStop();
@@ -139,7 +174,15 @@
               if (window.history && typeof window.history.replaceState === 'function') {
                 window.history.replaceState({}, '', './stops.html');
               }
-              renderStops();
+              document.getElementById('shareEtaBtn').addEventListener('click', function () {
+        const dirName = currentDir === 'sonipat_to_khanpur' ? 'Sonipat to Khanpur' : 'Khanpur to Sonipat';
+        const statusTxt = (document.getElementById('stopsLiveStatus').textContent || '').trim();
+        const headTxt = (document.getElementById('stopsHeadBar').textContent || '').trim();
+        const msg = 'HR10 Bus (' + dirName + ')\n' + headTxt + '\n' + statusTxt + '\n— Shared via HR10 Transit';
+        UI.shareText('HR10 Bus Status', msg);
+      });
+
+      renderStops();
             });
           }
         } else if (dirLives.length > 0) {

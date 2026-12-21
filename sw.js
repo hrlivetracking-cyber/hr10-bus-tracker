@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hr10-transit-v1.4.0';
+const CACHE_NAME = 'hr10-transit-v1.5.2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -55,7 +55,7 @@ self.addEventListener('fetch', function (event) {
         return res;
       })
       .catch(function () {
-        return caches.match(event.request);
+        return caches.match(event.request, { ignoreSearch: true });
       })
   );
 });
