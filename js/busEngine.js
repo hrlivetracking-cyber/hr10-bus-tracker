@@ -71,6 +71,22 @@ window.HR10_ENGINE = (function () {
     };
   }
 
+  function doesTripServeStop(config, trip, stop) {
+    if (!trip || !stop) return false;
+    if (stop.id === 'sonipat_bus_stand' || stop.id === 'khanpur_kalan') return true;
+    const variant = (config.route_variants || []).find(function (v) {
+      return v.variant_id === trip.variant_id;
+    });
+    if (variant && Array.isArray(variant.stop_ids)) {
+      return variant.stop_ids.indexOf(stop.id) !== -1;
+    }
+    const viaLower = String(trip.via || '').toLowerCase();
+    const names = [stop.name].concat(stop.aliases || []);
+    return names.some(function (n) {
+      return n && viaLower.indexOf(String(n).toLowerCase()) !== -1;
+    });
+  }
+
   function getNextBusForStop(config, stopId, directionId, variantFilter) {
     if (!config || !stopId) return null;
     const stop = (config.stops || []).find(function (s) { return s.id === stopId; });
@@ -79,7 +95,8 @@ window.HR10_ENGINE = (function () {
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
     const offset = getStopEtaOffset(stop, directionId);
-    const trips = getTripsByDirection(config, directionId, variantFilter || 'all');
+    const allTrips = getTripsByDirection(config, directionId, variantFilter || 'all');
+    const trips = allTrips.filter(function (t) { return doesTripServeStop(config, t, stop); });
     if (!trips.length) return null;
 
     for (let i = 0; i < trips.length; i++) {

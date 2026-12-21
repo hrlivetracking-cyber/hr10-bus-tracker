@@ -5,13 +5,17 @@ window.HR10_DATA = (function () {
   const LANG_KEY = 'hr10_lang_v1';
   const FAV_STOP_KEY = 'hr10_favorite_stop_v1';
   const ARRIVAL_ALERT_KEY = 'hr10_arrival_alert_enabled_v1';
+  const THEME_KEY = 'hr10_theme_v1';
   const SYNC_COOLDOWN_MS = 10 * 60 * 1000;
 
   const ALLOWED_VARIANTS = {
     all: true,
     via_sekhpura: true,
     via_purkhas_direct: true,
-    via_bajana_purkhas: true
+    via_bajana_purkhas: true,
+    via_barwasni: true,
+    via_juan_rolad: true,
+    via_ganaur: true
   };
 
   function applyCachedSchedule(cfg) {
@@ -135,8 +139,26 @@ window.HR10_DATA = (function () {
     try { localStorage.setItem(ARRIVAL_ALERT_KEY, enabled ? '1' : '0'); } catch (e) {}
   }
 
+
+  function getTheme() {
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      return (v === 'dark' || v === 'light' || v === 'system') ? v : 'system';
+    } catch (e) {
+      return 'system';
+    }
+  }
+
+  function setTheme(mode) {
+    const clean = (mode === 'dark' || mode === 'light' || mode === 'system') ? mode : 'system';
+    try { localStorage.setItem(THEME_KEY, clean); } catch (e) {}
+    return clean;
+  }
+
   return {
     getConfigSync,
+    getTheme,
+    setTheme,
     syncRemoteSchedule,
     getSelectedVariant,
     setSelectedVariant,

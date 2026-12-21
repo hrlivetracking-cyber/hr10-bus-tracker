@@ -1,6 +1,6 @@
 /**
  * HR10 Transit - Dual-Mode Live Service (Multi-Bus Clustering + GPS Jitter Buffer + Native Background GPS)
- * v1.4.0-beta
+ * v1.5.0-beta
  */
 window.HR10_LIVE = (function () {
   const DEFAULT_PROXY_URL = 'https://hr10-api.hrlivetracking.workers.dev';
@@ -24,7 +24,7 @@ window.HR10_LIVE = (function () {
   const MAX_ACCEPTABLE_ACCURACY_M = 120;
   const BROADCAST_CORRIDOR_TOLERANCE_M = 180;
   const CLUSTER_RADIUS_M = 220;
-  const AUTO_DETECT_MIN_CONFIDENCE = 55;
+  const AUTO_DETECT_MIN_CONFIDENCE = 42;
 
   const ALLOWED_DIRS = { sonipat_to_khanpur: true, khanpur_to_sonipat: true };
   const ALLOWED_ALERT_MSGS = {
@@ -46,6 +46,8 @@ window.HR10_LIVE = (function () {
   let emaSpeedKmh = 0;
   let offRoadStrikeCount = 0;
   let localAutoDetectRunning = false;
+  let lastSyncTs = 0;
+  let lastSyncOk = false;
 
   /* ---------- Native Capacitor Plugin Helpers ---------- */
   function isNativeApk() {
@@ -444,7 +446,7 @@ window.HR10_LIVE = (function () {
     const proxy = getProxyUrl();
     if (proxy) {
       try {
-        const appVer = (window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.app_version) || '1.4.0-beta';
+        const appVer = (window.HR10_ROUTE_CONFIG && window.HR10_ROUTE_CONFIG.app_version) || '1.5.0-beta';
         const res = await fetchWithTimeout(proxy + '/api/state?v=' + encodeURIComponent(appVer), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
@@ -452,9 +454,12 @@ window.HR10_LIVE = (function () {
         const cleanAlerts = sanitizeIncomingAlerts(data && data.alerts);
         writeCache(CACHE_LIVE_KEY, cleanLive);
         writeCache(CACHE_ALERTS_KEY, cleanAlerts);
+        lastSyncTs = Date.now();
+        lastSyncOk = true;
         checkFavoriteStopArrivalAlert();
         return { live: cleanLive, alerts: cleanAlerts };
       } catch (e) {
+        lastSyncOk = false;
         return { live: readCache(CACHE_LIVE_KEY, { sonipat_to_khanpur: {}, khanpur_to_sonipat: {} }), alerts: getCachedRecentAlerts() };
       }
     }
@@ -995,8 +1000,13 @@ window.HR10_LIVE = (function () {
     });
   }
 
+  function getLastSyncInfo() {
+    return { ts: lastSyncTs, ok: lastSyncOk };
+  }
+
   return {
     isNativeApk,
+    getLastSyncInfo,
     isDailyCommuterAutoEnabled,
     setDailyCommuterAutoEnabled,
     runLocalBusAutoDetect,

@@ -19,7 +19,9 @@ window.HR10_UI = (function () {
     bellXs: '<svg class="icon icon-xs" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
     radio: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/></svg>',
     download: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-    star: '<svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+    star: '<svg class="icon icon-xs" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    share: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+    search: '<svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>'
   };
 
   let toastEl = null;
@@ -485,6 +487,78 @@ window.HR10_UI = (function () {
     liberty: 'https://tiles.openfreemap.org/styles/liberty'
   };
 
+
+  /* Auto-snap alternate routes to real OSM roads via OSRM once & cache locally */
+  const ALT_SNAP_CACHE_KEY = 'hr10_snapped_alt_routes_v1';
+  let altSnapAttempted = false;
+
+  function applyCachedAltRoutes(config) {
+    if (!config || !Array.isArray(config.alternate_routes)) return;
+    try {
+      const raw = localStorage.getItem(ALT_SNAP_CACHE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== 'object') return;
+      config.alternate_routes.forEach(function (rt) {
+        const pts = saved[rt.variant_id];
+        if (Array.isArray(pts) && pts.length >= 20) {
+          rt.coords = pts;
+        }
+      });
+    } catch (e) {}
+  }
+
+  async function syncSnappedAlternateRoutes(config, map) {
+    if (altSnapAttempted || !config || !Array.isArray(config.alternate_routes)) return;
+    altSnapAttempted = true;
+    applyCachedAltRoutes(config);
+
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(ALT_SNAP_CACHE_KEY) || '{}') || {};
+    } catch (e) { saved = {}; }
+
+    const needsFetch = config.alternate_routes.filter(function (rt) {
+      return rt && rt.variant_id && Array.isArray(rt.coords) && rt.coords.length >= 2 &&
+        (!Array.isArray(saved[rt.variant_id]) || saved[rt.variant_id].length < 20);
+    });
+    if (!needsFetch.length) return;
+
+    let updated = false;
+    for (let i = 0; i < needsFetch.length; i++) {
+      const rt = needsFetch[i];
+      // Pick up to 12 evenly spaced waypoints so OSRM URL stays short and fast
+      const src = rt.coords;
+      const step = Math.max(1, Math.floor((src.length - 1) / 10));
+      const wp = [];
+      for (let j = 0; j < src.length; j += step) wp.push(src[j]);
+      if (wp[wp.length - 1] !== src[src.length - 1]) wp.push(src[src.length - 1]);
+      const coordStr = wp.map(function (c) { return c[0] + ',' + c[1]; }).join(';');
+      const url = 'https://router.project-osrm.org/route/v1/driving/' + coordStr + '?overview=full&geometries=geojson';
+      try {
+        const fetcher = (window.HR10_LIVE && window.HR10_LIVE.fetchWithTimeout)
+          ? window.HR10_LIVE.fetchWithTimeout
+          : fetch;
+        const res = await fetcher(url, { cache: 'force-cache' }, 6500);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const geom = data && data.routes && data.routes[0] && data.routes[0].geometry && data.routes[0].geometry.coordinates;
+        if (Array.isArray(geom) && geom.length >= 20) {
+          rt.coords = geom;
+          saved[rt.variant_id] = geom;
+          updated = true;
+        }
+      } catch (e) {}
+    }
+
+    if (updated) {
+      try { localStorage.setItem(ALT_SNAP_CACHE_KEY, JSON.stringify(saved)); } catch (e) {}
+      if (map) {
+        applyVerifiedRoadLayers(map, config.verified_road_path || [], config);
+      }
+    }
+  }
+
   function applyVerifiedRoadLayers(map, coords, config) {
     if (!map || !coords || coords.length < 2) return;
     try {
@@ -639,9 +713,11 @@ window.HR10_UI = (function () {
 
     const initialVariant = opts.variantId || (window.HR10_DATA ? window.HR10_DATA.getSelectedVariant() : 'all');
 
+    applyCachedAltRoutes(config);
     map.on('style.load', function () {
       if (isDestroyed) return;
       applyVerifiedRoadLayers(map, roadCoords, config);
+      syncSnappedAlternateRoutes(config, map);
       if (typeof opts.onStyleReady === 'function') opts.onStyleReady(map, roadCoords);
     });
 
@@ -673,6 +749,181 @@ window.HR10_UI = (function () {
     return map;
   }
 
+
+
+  /* Dark Mode Controller (System / Light / Dark + Native StatusBar Sync) */
+  function resolveThemeMode(mode) {
+    if (mode === 'dark' || mode === 'light') return mode;
+    try {
+      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    } catch (e) {
+      return 'light';
+    }
+  }
+
+  function applyTheme(mode) {
+    const m = mode || (window.HR10_DATA && window.HR10_DATA.getTheme ? window.HR10_DATA.getTheme() : 'system');
+    const resolved = resolveThemeMode(m);
+    document.documentElement.setAttribute('data-theme', resolved);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0B1120' : '#10B981');
+    try {
+      const cap = window.Capacitor;
+      if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) {
+        const StatusBar = cap.Plugins && cap.Plugins.StatusBar;
+        if (StatusBar) {
+          if (typeof StatusBar.setStyle === 'function') {
+            StatusBar.setStyle({ style: resolved === 'dark' ? 'DARK' : 'LIGHT' });
+          }
+          if (typeof StatusBar.setBackgroundColor === 'function') {
+            StatusBar.setBackgroundColor({ color: resolved === 'dark' ? '#0B1120' : '#F6F8FB' });
+          }
+        }
+      }
+    } catch (e) {}
+    return resolved;
+  }
+
+  try {
+    if (window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onSysChange = function () {
+        if (window.HR10_DATA && window.HR10_DATA.getTheme && window.HR10_DATA.getTheme() === 'system') {
+          applyTheme('system');
+        }
+      };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onSysChange);
+    }
+  } catch (e) {}
+
+  /* Native/Web 1-Tap Share Helper with Clipboard Fallback */
+  async function shareText(title, text) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: title || 'HR10 Transit', text: text });
+        return true;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return false;
+    }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        showToast('Copied bus update to clipboard');
+        return true;
+      }
+    } catch (e) {}
+    showToast('Copy not supported on this device');
+    return false;
+  }
+
+  /* Apple-Style Smooth First-Time Onboarding Guide (Supports Replay & EN/HI) */
+  function maybeShowOnboardingGuide(onDone, forceShow) {
+    const KEY = 'hr10_onboarding_done_v1';
+    if (!forceShow) {
+      try {
+        if (localStorage.getItem(KEY)) {
+          if (typeof onDone === 'function') onDone();
+          return;
+        }
+      } catch (e) {}
+    }
+
+    if (document.getElementById('hr10OnboardBackdrop')) return;
+    const isHi = getLang() === 'hi';
+    const slides = isHi ? [
+      {
+        icon: ICONS.map,
+        theme: '',
+        title: 'HR10 लाइव बस ट्रैकिंग',
+        desc: 'सोनीपत से खानपुर रूट पर लाइव बस देखें, या लाइव GPS न होने पर टाइमटेबल के हिसाब से संभावित लोकेशन देखें।'
+      },
+      {
+        icon: ICONS.star,
+        theme: '',
+        title: 'अपना रोज़ का स्टॉप चुनें',
+        desc: 'होम स्क्रीन पर अपना गांव/स्टॉप पिन करें ताकि अगली बस का सही समय और 2 स्टॉप पहले अलर्ट मिल सके।'
+      },
+      {
+        icon: ICONS.radio,
+        theme: 'green',
+        title: '1-टैप लाइव शेयरिंग',
+        desc: 'बस में सफर करते समय "क्या आप इस बस में हैं?" ऑन करें। उतरते ही यह अपने-आप सुरक्षित रूप से बंद हो जाएगा।'
+      }
+    ] : [
+      {
+        icon: ICONS.map,
+        theme: '',
+        title: 'Live HR10 Bus Tracking',
+        desc: 'See live buses moving on the Sonipat - Khanpur corridor, or check amber schedule zones when nobody is sharing.'
+      },
+      {
+        icon: ICONS.star,
+        theme: '',
+        title: 'Pin Your Daily Stop',
+        desc: 'Pick your village stop in My Stop on Home to get exact next-bus timings and optional 2-stop arrival alerts.'
+      },
+      {
+        icon: ICONS.radio,
+        theme: 'green',
+        title: '1-Tap Anonymous Sharing',
+        desc: 'Turn on "Inside this bus?" while travelling to help fellow commuters. It auto-stops safely when you get off.'
+      }
+    ];
+
+    let step = 0;
+    const backdrop = document.createElement('div');
+    backdrop.id = 'hr10OnboardBackdrop';
+    backdrop.className = 'onboard-backdrop';
+    backdrop.innerHTML =
+      '<div class="onboard-card" role="dialog" aria-modal="true" aria-label="Welcome to HR10 Transit">' +
+        '<div class="onboard-icon-wrap" id="obIcon"></div>' +
+        '<div class="onboard-title" id="obTitle"></div>' +
+        '<div class="onboard-desc" id="obDesc"></div>' +
+        '<div class="onboard-dots" id="obDots"></div>' +
+        '<div class="onboard-actions">' +
+          '<button type="button" class="onboard-skip" id="obSkip">Skip</button>' +
+          '<button type="button" class="onboard-next" id="obNext">Next</button>' +
+        '</div>' +
+      '</div>';
+
+    document.body.appendChild(backdrop);
+
+    function renderStep() {
+      const s = slides[step];
+      const iconEl = backdrop.querySelector('#obIcon');
+      iconEl.className = 'onboard-icon-wrap' + (s.theme ? ' ' + s.theme : '');
+      iconEl.innerHTML = s.icon;
+      backdrop.querySelector('#obTitle').textContent = s.title;
+      backdrop.querySelector('#obDesc').textContent = s.desc;
+      backdrop.querySelector('#obDots').innerHTML = slides.map(function (_, i) {
+        return '<span class="onboard-dot' + (i === step ? ' active' : '') + '"></span>';
+      }).join('');
+      backdrop.querySelector('#obNext').textContent = step === slides.length - 1 ? 'Get Started' : 'Next';
+    }
+
+    function finish() {
+      try { localStorage.setItem(KEY, '1'); } catch (e) {}
+      backdrop.classList.remove('open');
+      setTimeout(function () {
+        backdrop.remove();
+        if (typeof onDone === 'function') onDone();
+      }, 280);
+    }
+
+    backdrop.querySelector('#obSkip').addEventListener('click', finish);
+    backdrop.querySelector('#obNext').addEventListener('click', function () {
+      if (step < slides.length - 1) {
+        step += 1;
+        renderStep();
+      } else {
+        finish();
+      }
+    });
+
+    renderStep();
+    requestAnimationFrame(function () { backdrop.classList.add('open'); });
+  }
 
   /* Clean, trust-first startup Notification Prompt (NEVER requests location on startup) */
   async function maybePromptNotificationsOnStart() {
@@ -792,6 +1043,19 @@ window.HR10_UI = (function () {
       backListenerAttached = true;
       AppPlugin.addListener('backButton', function (data) {
         // Priority (a): Close any open modal, bottom sheet, or MapLibre popup first
+        const bugModal = document.getElementById('bugReportBackdrop');
+        if (bugModal && bugModal.classList.contains('open')) {
+          bugModal.classList.remove('open');
+          return;
+        }
+
+        const onboard = document.getElementById('hr10OnboardBackdrop');
+        if (onboard && onboard.classList.contains('open')) {
+          const skipOb = document.getElementById('obSkip');
+          if (skipOb) skipOb.click();
+          return;
+        }
+
         const nudgeCard = document.getElementById('hr10NudgeCard');
         if (nudgeCard && nudgeCard.classList.contains('open')) {
           const skipNudge = document.getElementById('hr10NudgeDismiss');
@@ -998,7 +1262,7 @@ window.HR10_UI = (function () {
       : '';
     if (!proxyUrl) return false;
 
-    const currentVer = String(config.app_version || '1.4.0').split('-')[0];
+    const currentVer = String(config.app_version || '1.5.0').split('-')[0];
 
     try {
       const res = await window.HR10_LIVE.fetchWithTimeout(proxyUrl + '/api/version', { cache: 'no-store' }, 4500);
@@ -1142,6 +1406,13 @@ window.HR10_UI = (function () {
 
   function initLifecycleAndHaptics() {
     initNativeShell();
+    applyTheme();
+    document.querySelectorAll('.disclaimer-close-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        try { localStorage.setItem('hr10_disclaimer_dismissed_v1', '1'); } catch (e) {}
+        document.documentElement.classList.add('disclaimer-hidden');
+      });
+    });
     updateOfflineBanner();
     window.addEventListener('online', function () {
       updateOfflineBanner();
@@ -1177,6 +1448,9 @@ window.HR10_UI = (function () {
     initAndroidBackButton,
     checkForAppUpdate,
     showBusNudgeCard,
+    shareText,
+    applyTheme,
+    maybeShowOnboardingGuide,
     maybePromptNotificationsOnStart,
     showLocationSettingsPrompt,
     MAP_STYLES,

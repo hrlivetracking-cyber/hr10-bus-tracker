@@ -170,13 +170,11 @@ window.HR10_GEOGUARD = (function () {
     };
   }
 
-  function analyzePointOnRoute(lat, lng, config) {
-    const coords = getVerifiedRoadCoords(config);
+  function projectOntoPath(lat, lng, coords) {
     let minDistM = Infinity;
     let bestProgressM = 0;
     let snapped = { lat: lat, lng: lng };
     let cumM = 0;
-
     for (let i = 0; i < coords.length - 1; i++) {
       const res = projectToSegment(lat, lng, coords[i], coords[i + 1]);
       if (res.distM < minDistM) {
@@ -186,6 +184,28 @@ window.HR10_GEOGUARD = (function () {
       }
       cumM += res.segLenM;
     }
+    return { minDistM: minDistM, bestProgressM: bestProgressM, cumM: cumM, snapped: snapped };
+  }
+
+  function analyzePointOnRoute(lat, lng, config) {
+    const coords = getVerifiedRoadCoords(config);
+    let best = projectOntoPath(lat, lng, coords);
+    let matchedVariantId = 'main';
+    let matchedRouteLabel = 'HR10 Main Road';
+    const altRoutes = (config && Array.isArray(config.alternate_routes)) ? config.alternate_routes : [];
+    altRoutes.forEach(function (rt) {
+      if (!rt || !Array.isArray(rt.coords) || rt.coords.length < 2) return;
+      const cand = projectOntoPath(lat, lng, rt.coords);
+      if (cand.minDistM < best.minDistM) {
+        best = cand;
+        matchedVariantId = rt.variant_id || 'main';
+        matchedRouteLabel = rt.label ? (rt.label + ' Road') : 'HR10 Alternate Road';
+      }
+    });
+    const minDistM = best.minDistM;
+    const bestProgressM = best.bestProgressM;
+    const cumM = best.cumM;
+    const snapped = best.snapped;
 
     let nearestStop = null;
     let nearestStopDistM = Infinity;
@@ -197,6 +217,10 @@ window.HR10_GEOGUARD = (function () {
         nearestStop = s;
       }
     });
+
+    if (matchedVariantId !== 'main' && nearestStopDistM > 3000) {
+      nearestStop = { id: '', name: matchedRouteLabel };
+    }
 
     const maxRoadM = (config.route_stats && config.route_stats.main_road_corridor_m) || 120;
     const maxAlertRouteM = (config.route_stats && config.route_stats.alert_route_corridor_m) || 250;
@@ -213,6 +237,7 @@ window.HR10_GEOGUARD = (function () {
 
     return {
       onMainRoad: minDistM <= maxRoadM,
+      matchedVariantId: matchedVariantId,
       alertZone: alertZone,
       terminal: terminalMatch,
       nearRouteForAlert: alertZone !== 'off_route',
