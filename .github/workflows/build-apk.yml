@@ -37,6 +37,8 @@ jobs:
           cp -r index.html map.html timetable.html stops.html share.html about.html manifest.json sw.js assets css data js www/
           cp node_modules/maplibre-gl/dist/maplibre-gl.js www/vendor/maplibre/maplibre-gl.js
           cp node_modules/maplibre-gl/dist/maplibre-gl.css www/vendor/maplibre/maplibre-gl.css
+          npx --yes esbuild www/js/*.js --minify --outdir=www/js --allow-overwrite || true
+          npx --yes esbuild www/css/*.css --minify --outdir=www/css --allow-overwrite || true
 
       - name: Sync Capacitor Android Project
         run: |
@@ -140,20 +142,20 @@ jobs:
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASS" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
-            cp app/build/outputs/apk/release/app-release.apk ../HR10-Transit-v1.4-Beta.apk
-            echo "apk_path=HR10-Transit-v1.4-Beta.apk" >> $GITHUB_OUTPUT
+            cp app/build/outputs/apk/release/app-release.apk ../HR10-Transit-v1.5.0-Beta.apk
+            echo "apk_path=HR10-Transit-v1.5.0-Beta.apk" >> $GITHUB_OUTPUT
             echo "build_type=signed-release" >> $GITHUB_OUTPUT
           else
             ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk ../HR10-Transit-v1.4-Beta-debug.apk
-            echo "apk_path=HR10-Transit-v1.4-Beta-debug.apk" >> $GITHUB_OUTPUT
+            cp app/build/outputs/apk/debug/app-debug.apk ../HR10-Transit-v1.5.0-Beta-debug.apk
+            echo "apk_path=HR10-Transit-v1.5.0-Beta-debug.apk" >> $GITHUB_OUTPUT
             echo "build_type=debug" >> $GITHUB_OUTPUT
           fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HR10-Transit-Beta-v1.4-APK
+          name: HR10-Transit-Beta-v1.5.0-APK
           path: ${{ steps.build_step.outputs.apk_path }}
 
       - name: Publish GitHub Release on Tag Push
