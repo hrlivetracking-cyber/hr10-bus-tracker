@@ -1,5 +1,5 @@
 /**
- * HR10 Transit - Cloudflare Worker Security Proxy, Multi-Bus Live & 15s Edge Cache (v1.4.0-beta)
+ * HR10 Transit - Cloudflare Worker Security Proxy, Multi-Bus Live & 15s Edge Cache (v1.5.0-beta)
  *
  * Required Cloudflare Worker Variables & Secrets (Settings -> Variables and Secrets):
  *   FIREBASE_DB_URL      = https://<your-project>-default-rtdb.firebaseio.com
@@ -183,10 +183,10 @@ export default {
     const clientIp = request.headers.get("CF-Connecting-IP") || "anon";
 
     if (request.method === "GET" && url.pathname === "/api/version") {
-      const latestVersion = String(env.LATEST_APP_VERSION || "1.4.0").trim();
+      const latestVersion = String(env.LATEST_APP_VERSION || "1.5.0").trim();
       const downloadUrl = String(env.APK_DOWNLOAD_URL || DEFAULT_APK_URL).trim();
       const releaseNotes = String(
-        env.UPDATE_NOTES || "HR10 Transit v1.4 Beta: Multi-bus live tracking, My Stop arrival alerts, Hindi/English mode, crowd tags, and GPS reliability fixes."
+        env.UPDATE_NOTES || "HR10 Transit v1.5 Beta: Dark mode, Apple-style onboarding guide, village timetable search, 1-tap ETA share, and multi-route GPS fixes."
       ).trim();
       const forceUpdate = String(env.FORCE_UPDATE || "false").toLowerCase() === "true";
 
@@ -258,7 +258,7 @@ export default {
       return new Response(JSON.stringify({
         ok: true,
         service: "hr10-transit-worker",
-        version: "1.4.0-beta",
+        version: "1.5.0-beta",
         configured: Boolean(dbBase),
         hasSecret: Boolean(authSecret),
         hasScheduleUrl: Boolean(String(env.SCHEDULE_JSON_URL || "").trim()),
@@ -283,7 +283,7 @@ export default {
         const shortUrl = String(env.APK_DOWNLOAD_URL || DEFAULT_APK_URL)
           .replace(/^https?:\/\//i, "")
           .slice(0, 72);
-        const latestVer = String(env.LATEST_APP_VERSION || "1.4.0").trim();
+        const latestVer = String(env.LATEST_APP_VERSION || "1.5.0").trim();
         parsed.alerts.a_update_notice = {
           dir: "sonipat_to_khanpur",
           stop: "App Update v" + latestVer,
